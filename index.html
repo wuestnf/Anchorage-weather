@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anchorage Weather</title>
+<meta name="description" content="Live National Weather Service forecast and daylight for Anchorage, Alaska.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain, useful, like a good marine/aviation briefing
+   IDEA: the morning weather briefing board in an Anchorage hangar
+   PICTURE: a 24-hour daylight strip and the year's daylight curve
+   COLOUR+TYPE: snow ground, deep ink, low winter-sun gold; Barlow (signage)
+   LAYOUT: now + daylight first, then 7-day, hourly, year curve */
+:root{color-scheme:light dark;
+  --bg:light-dark(#eef3f6,#0b1622);--card:light-dark(#ffffff,#12212f);--ink:light-dark(#0c1c2b,#e8eef3);
+  --mute:light-dark(#5a6b7a,#93a4b3);--line:light-dark(#d6e0e7,#22374a);
+  --sun:#e8a317;--night:light-dark(#22374a,#050c13);--twi:light-dark(#7d93ab,#2b4560);
+  --hi:light-dark(#b8432a,#ff8a6b);--lo:light-dark(#2563a6,#7fb4ff);--alert:#c62828}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h2{font-size:24px;margin-bottom:12px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(4vw,14px)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.mute{color:var(--mute)}.sm{font-size:13px}
+section{margin:18px 0}
+body>section.wrap,header .card,#alerts{margin-top:14px;margin-bottom:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:22px 0 6px}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 18px}
+h1{font-size:clamp(32px,5vw,46px)}
+.now{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center}
+.now img{width:86px;height:86px;border-radius:12px;background:var(--line)}
+.temp{font-size:clamp(48px,8vw,68px)}
+.facts{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:15px}
+.facts b{font-weight:600}
+#alerts .a{border-left:5px solid var(--alert);padding:10px 14px;margin-top:10px}
+#alerts summary{cursor:pointer;font-weight:600;color:var(--alert)}
+#err{display:none;color:var(--alert);margin-top:8px}
+</style>
+<header class="wrap">
+  <div class="top">
+    <h1>Anchorage weather</h1>
+    <span class="mute sm" id="upd">Loading National Weather Service data…</span>
+  </div>
+  <nav class="sm" style="margin-top:6px"><a href="map.html" style="color:inherit;font-weight:600">Alaska weather map →</a> &nbsp; <a href="reports.html" style="color:inherit;font-weight:600">More reports →</a> <span class="mute">map: Windy with airports, buoys, pilot reports, ridgetops, balloons, avalanche zones, volcanoes, aurora, tides. Reports: forecast discussion, snow depth, FAA cameras and more</span></nav>
+  <div id="err"></div>
+  <section class="card now" id="now" aria-live="polite">
+    <img id="nowIcon" alt="" hidden>
+    <div>
+      <div class="temp num" id="nowTemp">--°F</div>
+      <div id="nowText" class="mute">Current conditions at Anchorage International (PANC)</div>
+      <div class="facts" id="nowFacts"></div>
+    </div>
+  </section>
+  <div id="alerts"></div>
+</header>
+
+<style>
+.dl{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-top:14px}
+.dl div{text-align:center;padding:6px 2px;border-right:1px solid var(--line)}
+.dl div:last-child{border-right:0}
+.dl small{display:block;font-size:13px;color:var(--mute);white-space:nowrap}
+.dl .num{font-size:clamp(22px,3vw,30px);display:block;margin:2px 0;white-space:nowrap}
+.loss{color:var(--hi)}.gain{color:#2e8b4a}
+#strip{position:relative;height:74px}
+#strip svg{position:absolute;inset:0;width:100%;height:100%}
+@media(max-width:640px){.dl{grid-template-columns:repeat(3,minmax(0,1fr))}.dl div:nth-child(3){border-right:0}}
+</style>
+<section class="wrap">
+  <div class="card">
+    <h2>Daylight</h2>
+    <div id="strip" role="img" aria-label="Today's night, twilight and daylight across 24 hours"></div>
+    <div class="dl" id="dl"></div>
+  </div>
+</section>
+
+<style>
+.days{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.day{flex:0 0 clamp(132px,13.5%,170px);scroll-snap-align:start;text-align:center;padding:12px 8px}
+.day h3{font:600 17px/1.2 "Barlow Condensed",sans-serif;margin:0 0 6px}
+.day img{width:58px;height:58px;border-radius:8px;display:block;margin:4px auto;background:var(--line)}
+.day .sf{font-size:13px;line-height:1.3;min-height:3.9em}
+.day .t{font:600 20px/1 "Barlow Condensed",sans-serif;margin:4px 0}
+.hi{color:var(--hi)}.lo{color:var(--lo)}
+.day hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+details.det{margin-top:12px}
+details.det summary{cursor:pointer;font-weight:600;padding:8px 0}
+details.det p{margin:8px 0;max-width:75ch}
+</style>
+<section class="wrap">
+  <div class="card">
+    <h2>7-day forecast</h2>
+    <div class="days" id="days"></div>
+    <details class="det"><summary>Detailed forecast text</summary><div id="detail"></div></details>
+  </div>
+</section>
+
+<style>
+.fig{position:relative;min-height:230px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:12px Barlow,sans-serif;fill:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mute);margin-top:6px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:5px}
+</style>
+<section class="wrap">
+  <div class="card">
+    <h2>Next 24 hours</h2>
+    <div class="fig" id="hourly"></div>
+    <div class="legend"><span><i style="background:var(--hi)"></i>Temperature °F</span><span><i style="background:var(--lo);opacity:.45"></i>Chance of precipitation</span></div>
+  </div>
+</section>
+
+<section class="wrap">
+  <div class="card">
+    <h2>Daylight through the year</h2>
+    <div class="fig" id="year" style="min-height:250px"></div>
+    <p class="mute sm" id="yearNote"></p>
+  </div>
+</section>
+
+<style>
+footer{padding:10px 0 34px;font-size:13px;color:var(--mute)}
+footer a{color:inherit}
+</style>
+<footer class="wrap">
+  Forecast, hourly data and alerts: <a href="https://forecast.weather.gov/MapClick.php?lat=61.2181&lon=-149.9003">National Weather Service</a> for downtown Anchorage (61.218° N, 149.900° W). Current conditions: Anchorage International Airport (PANC). Sunrise, sunset and daylight are calculated in your browser with NOAA's solar equations. All times are Alaska time. The page refreshes every 15 minutes.
+</footer>
+
+<script>
+{
+const LAT = 61.2181, LON = -149.9003, TZ = 'America/Anchorage';
+const API = 'https://api.weather.gov';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtTime = (ms, o = {hour:'numeric', minute:'2-digit'}) => new Intl.DateTimeFormat('en-US', {timeZone: TZ, ...o}).format(new Date(ms));
+const akDate = (ms = Date.now()) => { const p = new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date(ms)).split('-').map(Number); return {y:p[0], m:p[1], d:p[2]}; };
+const akHours = ms => { const p = new Intl.DateTimeFormat('en-US', {timeZone: TZ, hour:'numeric', minute:'numeric', hourCycle:'h23'}).formatToParts(new Date(ms)); const g = t => +p.find(x => x.type === t).value; return g('hour') + g('minute') / 60; };
+const hm = ms => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+const delta = ms => { const s = Math.round(Math.abs(ms) / 1000); return `${ms >= 0 ? '+' : '−'}${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`; };
+
+/* ---------- Sun (NOAA solar equations, iterated at each event time) ---------- */
+function sunEvents(y, m, d, zenith = 90.833) {
+  const r = Math.PI / 180, day0 = Date.UTC(y, m - 1, d), out = {};
+  for (const sgn of [-1, 1]) {
+    let t = day0 + (22 + sgn * 3) * 3600e3, none = 0;
+    for (let i = 0; i < 3; i++) {
+      const jc = (t / 864e5 + 2440587.5 - 2451545) / 36525;
+      const l0 = (280.46646 + jc * (36000.76983 + jc * 0.0003032)) % 360;
+      const ma = 357.52911 + jc * (35999.05029 - 0.0001537 * jc);
+      const e = 0.016708634 - jc * (0.000042037 + 0.0000001267 * jc);
+      const c = Math.sin(ma * r) * (1.914602 - jc * (0.004817 + 0.000014 * jc)) + Math.sin(2 * ma * r) * (0.019993 - 0.000101 * jc) + Math.sin(3 * ma * r) * 0.000289;
+      const om = 125.04 - 1934.136 * jc;
+      const app = l0 + c - 0.00569 - 0.00478 * Math.sin(om * r);
+      const eps = 23 + (26 + (21.448 - jc * (46.815 + jc * (0.00059 - jc * 0.001813))) / 60) / 60 + 0.00256 * Math.cos(om * r);
+      const dec = Math.asin(Math.sin(eps * r) * Math.sin(app * r));
+      const yv = Math.tan(eps * r / 2) ** 2;
+      const eot = 4 * (yv * Math.sin(2 * l0 * r) - 2 * e * Math.sin(ma * r) + 4 * e * yv * Math.sin(ma * r) * Math.cos(2 * l0 * r) - 0.5 * yv * yv * Math.sin(4 * l0 * r) - 1.25 * e * e * Math.sin(2 * ma * r)) / r;
+      const cw = Math.cos(zenith * r) / (Math.cos(LAT * r) * Math.cos(dec)) - Math.tan(LAT * r) * Math.tan(dec);
+      none = cw > 1 ? -1 : cw < -1 ? 1 : 0;
+      const w = Math.acos(Math.max(-1, Math.min(1, cw))) / r;
+      t = day0 + (720 - 4 * LON - eot) * 60e3 + sgn * w * 240e3;
+    }
+    out[sgn < 0 ? 'rise' : 'set'] = t; out.none = none;
+  }
+  out.len = out.none < 0 ? 0 : out.set - out.rise;
+  return out;
+}
+const addDays = (o, n) => { const t = new Date(Date.UTC(o.y, o.m - 1, o.d + n)); return {y:t.getUTCFullYear(), m:t.getUTCMonth() + 1, d:t.getUTCDate()}; };
+
+function renderDaylight() {
+  const t = akDate(), yd = addDays(t, -1), tm = addDays(t, 1);
+  const S = sunEvents(t.y, t.m, t.d), Y = sunEvents(yd.y, yd.m, yd.d), T = sunEvents(tm.y, tm.m, tm.d), C = sunEvents(t.y, t.m, t.d, 96);
+  const dy = S.len - Y.len, dt = T.len - S.len;
+  const today = Date.UTC(t.y, t.m - 1, t.d);
+  const sols = [[t.y, 6, 21], [t.y, 12, 21], [t.y + 1, 6, 21]].map(([a, b, c]) => ({ms: Date.UTC(a, b - 1, c), w: b === 12 ? 'Winter' : 'Summer'})).filter(s => s.ms >= today);
+  const sol = sols[0], sdays = Math.round((sol.ms - today) / 864e5);
+  const cls = v => v >= 0 ? 'gain' : 'loss';
+  $('dl').innerHTML = [
+    ['Sunrise', fmtTime(S.rise), `tmrw ${fmtTime(T.rise)}`],
+    ['Sunset', fmtTime(S.set), `tmrw ${fmtTime(T.set)}`],
+    ['Daylight', hm(S.len), `tmrw ${hm(T.len)}`],
+    ['Gain/loss', `<span class="${cls(dy)}">${delta(dy)}</span>`, 'vs yesterday'],
+    ['Tomorrow', `<span class="${cls(dt)}">${delta(dt)}</span>`, 'vs today'],
+    [`${sol.w} solstice`, sdays === 0 ? 'Today' : `${sdays} day${sdays === 1 ? '' : 's'}`, new Intl.DateTimeFormat('en-US', {timeZone:'UTC', month:'short', day:'numeric'}).format(sol.ms)]
+  ].map(([a, b, c]) => `<div><small>${a}</small><span class="num">${b}</span><small>${c}</small></div>`).join('');
+
+  const box = $('strip'), W = box.clientWidth, H = box.clientHeight, X = h => h / 24 * W, bh = 34;
+  const r1 = akHours(S.rise), s1 = akHours(S.set), c1 = akHours(C.rise), c2 = akHours(C.set), n = akHours(Date.now());
+  let g = `<rect x="0" y="0" width="${W}" height="${bh}" rx="8" fill="var(--night)"/>`;
+  g += `<rect x="${X(c1)}" y="0" width="${X(c2) - X(c1)}" height="${bh}" fill="var(--twi)"/>`;
+  g += `<rect x="${X(r1)}" y="0" width="${X(s1) - X(r1)}" height="${bh}" fill="var(--sun)"/>`;
+  g += `<line x1="${X(n)}" x2="${X(n)}" y1="-2" y2="${bh + 4}" stroke="var(--ink)" stroke-width="2.5"/><circle cx="${X(n)}" cy="${bh + 7}" r="4" fill="var(--ink)"/>`;
+  const ticks = W < 520 ? [0, 6, 12, 18, 24] : [0, 3, 6, 9, 12, 15, 18, 21, 24];
+  for (const h of ticks) {
+    const lab = h % 24 === 0 ? '12a' : h === 12 ? '12p' : h < 12 ? `${h}a` : `${h - 12}p`;
+    g += `<text x="${X(h)}" y="${H - 4}" text-anchor="${h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}" style="font:12px Barlow,sans-serif;fill:var(--mute)">${lab}</text>`;
+  }
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}</svg>`;
+  box.title = `Civil twilight ${fmtTime(C.rise)}–${fmtTime(C.set)}; sun up ${fmtTime(S.rise)}–${fmtTime(S.set)}`;
+}
+
+function renderYear() {
+  const box = $('year'), W = box.clientWidth, H = box.clientHeight, t = akDate();
+  const pad = {l: 34, r: 10, t: 10, b: 24}, iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  const start = Date.UTC(t.y, 0, 1), nd = (Date.UTC(t.y + 1, 0, 1) - start) / 864e5;
+  const pts = []; let mn = {v: 99}, mx = {v: 0};
+  for (let i = 0; i < nd; i++) { const dd = new Date(start + i * 864e5), e = sunEvents(dd.getUTCFullYear(), dd.getUTCMonth() + 1, dd.getUTCDate()), v = e.len / 36e5; pts.push(v); if (v < mn.v) mn = {v, i}; if (v > mx.v) mx = {v, i}; }
+  const X = i => pad.l + i / (nd - 1) * iw, Y = v => pad.t + (1 - v / 24) * ih;
+  let g = '';
+  for (const h of [0, 6, 12, 18, 24]) g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(h)}" y2="${Y(h)}" stroke="var(--line)"/><text x="${pad.l - 6}" y="${Y(h) + 4}" text-anchor="end">${h}h</text>`;
+  const months = ['J','F','M','A','M','J','J','A','S','O','N','D'];
+  months.forEach((mo, k) => { const i = (Date.UTC(t.y, k, 15) - start) / 864e5; g += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${W < 520 ? mo : new Intl.DateTimeFormat('en-US', {month:'short', timeZone:'UTC'}).format(Date.UTC(t.y, k, 1))}</text>`; });
+  const line = pts.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+  g += `<path d="${line}L${X(nd - 1)},${Y(0)}L${X(0)},${Y(0)}Z" fill="var(--sun)" opacity=".22"/><path d="${line}" fill="none" stroke="var(--sun)" stroke-width="2.5"/>`;
+  const ti = (Date.UTC(t.y, t.m - 1, t.d) - start) / 864e5;
+  g += `<line x1="${X(ti)}" x2="${X(ti)}" y1="${pad.t}" y2="${Y(0)}" stroke="var(--ink)" stroke-dasharray="3 3"/><circle cx="${X(ti)}" cy="${Y(pts[ti])}" r="5" fill="var(--ink)"/>`;
+  g += `<text x="${Math.min(X(ti) + 8, W - 60)}" y="${Math.max(Y(pts[ti]) - 10, 14)}" style="fill:var(--ink);font-weight:600">Today</text>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+  const day = i => new Intl.DateTimeFormat('en-US', {month:'short', day:'numeric', timeZone:'UTC'}).format(start + i * 864e5);
+  $('yearNote').textContent = `Shortest day ${day(mn.i)}: ${hm(mn.v * 36e5)}. Longest day ${day(mx.i)}: ${hm(mx.v * 36e5)}. Today: ${hm(pts[ti] * 36e5)}.`;
+}
+
+/* ---------- NWS data ---------- */
+async function get(url) {
+  for (let i = 0; i < 3; i++) {
+    try { const r = await fetch(url, {headers: {Accept: 'application/geo+json'}}); if (r.ok) return r.json(); } catch (e) {}
+    await new Promise(res => setTimeout(res, 1500 * (i + 1)));
+  }
+  throw new Error(url);
+}
+let meta = null, hourlyData = [];
+const C2F = c => c == null ? null : c * 9 / 5 + 32;
+const toMph = (v, unit) => v == null ? null : /km_h/.test(unit || '') ? v / 1.609344 : /m_s/.test(unit || '') ? v * 2.236936 : v;
+const compass = deg => deg == null ? '' : ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(deg / 22.5) % 16];
+
+async function loadNow() {
+  const o = (await get(`${API}/stations/PANC/observations/latest`)).properties;
+  const tf = C2F(o.temperature.value);
+  $('nowTemp').textContent = tf == null ? '--°F' : `${Math.round(tf)}°F`;
+  $('nowText').textContent = `${o.textDescription || 'Conditions unavailable'} · Anchorage Intl, observed ${fmtTime(Date.parse(o.timestamp))}`;
+  if (o.icon) { const im = $('nowIcon'); im.src = o.icon.replace('size=medium', 'size=large'); im.hidden = false; }
+  const ws = toMph(o.windSpeed.value, o.windSpeed.unitCode), gs = toMph(o.windGust.value, o.windGust.unitCode);
+  const f = [];
+  f.push(['Wind', ws == null ? '—' : ws < 1 ? 'Calm' : `${compass(o.windDirection.value)} ${Math.round(ws)} mph${gs ? `, gusts ${Math.round(gs)}` : ''}`]);
+  const wc = C2F(o.windChill.value); if (wc != null) f.push(['Wind chill', `${Math.round(wc)}°F`]);
+  if (o.relativeHumidity.value != null) f.push(['Humidity', `${Math.round(o.relativeHumidity.value)}%`]);
+  if (o.visibility.value != null) { const mi = o.visibility.value / 1609.344; f.push(['Visibility', `${mi >= 10 ? '10+' : mi < 1 ? mi.toFixed(1) : Math.round(mi)} mi`]); }
+  if (o.barometricPressure.value != null) f.push(['Pressure', `${(o.barometricPressure.value / 3386.389).toFixed(2)} inHg`]);
+  $('nowFacts').innerHTML = f.map(([a, b]) => `<span class="mute">${esc(a)} <b style="color:var(--ink)">${esc(b)}</b></span>`).join('');
+}
+
+async function loadForecast() {
+  if (!meta) meta = (await get(`${API}/points/${LAT},${LON}`)).properties;
+  const [fc, hr, al] = await Promise.all([
+    get(meta.forecast), get(meta.forecastHourly),
+    get(`${API}/alerts/active?point=${LAT},${LON}`).catch(() => ({features: []}))
+  ]);
+  const p = fc.properties.periods, cols = [];
+  for (let i = 0; i < p.length && cols.length < 7; i++) {
+    if (p[i].isDaytime) { cols.push({d: p[i], n: p[i + 1] && !p[i + 1].isDaytime ? p[i + 1] : null}); if (cols.at(-1).n) i++; }
+    else cols.push({d: null, n: p[i]});
+  }
+  const half = (x, hi) => x ? `<img src="${esc(x.icon)}" alt="" loading="lazy"><div class="sf">${esc(x.shortForecast)}</div><div class="t ${hi ? 'hi' : 'lo'}">${hi ? 'High' : 'Low'} ${esc(x.temperature)}°</div>` : '';
+  $('days').innerHTML = cols.map(c => `<div class="card day"><h3>${esc((c.d || c.n).name)}</h3>${half(c.d, true)}${c.d && c.n ? `<hr><div class="sm mute">${esc(c.n.name)}</div>` : ''}${half(c.n, false)}</div>`).join('');
+  $('detail').innerHTML = p.map(x => `<p><b>${esc(x.name)}:</b> ${esc(x.detailedForecast)}</p>`).join('');
+  hourlyData = hr.properties.periods.slice(0, 24);
+  renderHourly();
+  $('alerts').innerHTML = (al.features || []).map(f => f.properties).map(a => `<details class="card a"><summary>${esc(a.event)}${a.ends || a.expires ? ` · until ${esc(fmtTime(Date.parse(a.ends || a.expires), {weekday:'short', hour:'numeric', minute:'2-digit'}))}` : ''}</summary><p><b>${esc(a.headline)}</b></p><p style="white-space:pre-line">${esc(a.description)}</p></details>`).join('');
+  const issued = Date.parse(fc.properties.updateTime || fc.properties.updated);
+  $('upd').textContent = `Forecast issued ${fmtTime(issued, {weekday:'short', hour:'numeric', minute:'2-digit'})} · page updated ${fmtTime(Date.now())}`;
+}
+
+function renderHourly() {
+  const box = $('hourly'), W = box.clientWidth, H = box.clientHeight, d = hourlyData;
+  if (!d.length || !W) return;
+  const pad = {l: 34, r: 12, t: 22, b: 26}, iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  const temps = d.map(x => x.temperature), lo = Math.floor(Math.min(...temps) / 5) * 5 - 5, hi = Math.ceil(Math.max(...temps) / 5) * 5 + 5;
+  const X = i => pad.l + (i + 0.5) / d.length * iw, Y = v => pad.t + (1 - (v - lo) / (hi - lo)) * ih, bw = iw / d.length;
+  let g = '';
+  for (let v = lo; v <= hi; v += (hi - lo > 30 ? 10 : 5)) g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pad.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}°</text>`;
+  d.forEach((x, i) => { const pp = x.probabilityOfPrecipitation?.value || 0; if (pp) g += `<rect x="${X(i) - bw * 0.38}" y="${pad.t + ih * (1 - pp / 100)}" width="${bw * 0.76}" height="${ih * pp / 100}" fill="var(--lo)" opacity=".28" rx="2"><title>${pp}% chance of precipitation</title></rect>`; });
+  g += `<path d="${d.map((x, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(x.temperature).toFixed(1)}`).join('')}" fill="none" stroke="var(--hi)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  const step = W < 520 ? 6 : 3;
+  d.forEach((x, i) => {
+    g += `<circle cx="${X(i)}" cy="${Y(x.temperature)}" r="${i % step ? 2 : 3.5}" fill="var(--hi)"><title>${esc(fmtTime(Date.parse(x.startTime)))}: ${x.temperature}°F, ${esc(x.shortForecast)}, wind ${esc(x.windDirection)} ${esc(x.windSpeed)}</title></circle>`;
+    if (i % step === 0) {
+      g += `<text x="${X(i)}" y="${Y(x.temperature) - 9}" text-anchor="middle" style="fill:var(--ink);font-weight:600">${x.temperature}°</text>`;
+      g += `<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${esc(fmtTime(Date.parse(x.startTime), {hour:'numeric'}).replace(' ', '').toLowerCase())}</text>`;
+    }
+  });
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+}
+
+async function refresh() {
+  const errs = [];
+  await Promise.all([loadNow().catch(() => errs.push('current conditions')), loadForecast().catch(() => errs.push('forecast'))]);
+  const e = $('err');
+  e.style.display = errs.length ? 'block' : 'none';
+  e.textContent = errs.length ? `Couldn't reach the National Weather Service for the ${errs.join(' and ')}. It will try again in 15 minutes.` : '';
+}
+
+const roStrip = new ResizeObserver(renderDaylight); roStrip.observe($('strip'));
+const roYear = new ResizeObserver(renderYear); roYear.observe($('year'));
+const roHourly = new ResizeObserver(renderHourly); roHourly.observe($('hourly'));
+setInterval(renderDaylight, 60e3);
+setInterval(refresh, 15 * 60e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { renderDaylight(); } });
+refresh();
+}
+</script>
+</body>
+</html>

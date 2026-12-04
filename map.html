@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Alaska weather map: Windy + live stations</title>
+<style>
+  :root { --bg:#10151b; --fg:#c5cfd9; --mut:#7d8a97; --line:#26313c; --btn:#161d25; --on:#30d158; }
+  body.light { --bg:#ffffff; --fg:#1c1c1c; --mut:#666; --line:#d6d6d6; --btn:#f2f2f2; --on:#0a7d2c; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family:'Roboto Mono','SF Mono',Consolas,'Liberation Mono',monospace; }
+  body { display:flex; flex-direction:column; }
+  #bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px 8px; border-bottom:1px solid var(--line); }
+  select, button, #home { font:inherit; font-size:13px; background:var(--btn); color:var(--fg); border:1px solid var(--line);
+    padding:5px 8px; border-radius:4px; cursor:pointer; text-decoration:none; }
+  button.on { border-color:var(--on); color:var(--on); font-weight:700; }
+  #wrap { position:relative; flex:1; min-height:0; overflow:hidden; }
+  #windy { position:absolute; inset:0; width:100%; height:100%; border:0; transform-origin:0 0; }
+  #overlay { position:absolute; top:0; left:0; right:0; bottom:60px; touch-action:none; cursor:grab; }
+  #overlay.dragging { cursor:grabbing; }
+  #overlay.explore { display:none; }
+  #layer { position:absolute; inset:0; transform-origin:0 0; }
+  .stn { position:absolute; z-index:2; transform:translate(-50%,-50%); background:#fff; color:#111; border:2px solid #30d158;
+    border-radius:6px; padding:2px 5px; font:700 13px/1.15 'Roboto Mono',Consolas,monospace; white-space:nowrap;
+    box-shadow:0 1px 4px rgba(0,0,0,.5); text-align:center; cursor:pointer; }
+  .stn small { display:block; font-weight:500; font-size:10px; color:#333; }
+  .stn.s1 { border-color:#ffd60a; background:#fff8d6; }
+  .stn.s2 { border-color:#ff453a; background:#ffe1df; }
+  .stn.s3 { border-color:#8e8e93; color:#777; background:#eee; }
+  .stn.apt { font-size:11px; border-style:dashed; border-radius:10px; z-index:1; opacity:.94; }
+  .pt { position:absolute; z-index:2; transform:translate(-50%,-50%); width:10px; height:10px; border-radius:50%; background:#30d158;
+    border:2px solid #fff; box-shadow:0 0 3px rgba(0,0,0,.7); box-sizing:content-box; cursor:pointer; }
+  .pt::after { content:''; position:absolute; inset:-9px; }
+  .pt.s1 { background:#ffd60a; } .pt.s2 { background:#ff453a; } .pt.s3 { background:#8e8e93; }
+  .pt.apt { border-radius:2px; width:8px; height:8px; }
+  #zoom { position:absolute; right:10px; top:44px; z-index:6; display:flex; flex-direction:column; gap:6px; }
+  #zoom button { width:36px; height:36px; padding:0; font-size:20px; line-height:1; border-radius:18px;
+    background:rgba(16,21,27,.85); color:#fff; border:1px solid #445; }
+  #pop { position:absolute; z-index:10; background:#fff; color:#111; border-radius:6px; padding:8px 10px;
+    font:12px/1.5 'Roboto Mono',Consolas,monospace; box-shadow:0 2px 8px rgba(0,0,0,.5); display:none; max-width:260px; max-height:70%; overflow:auto; }
+  #pop b { font-size:13px; } #pop a { color:#0a5cc2; } #pop .tb td { padding:0 6px 0 0; } #pop .raw { color:#555; word-break:break-word; }
+  #msg { position:absolute; left:8px; top:8px; z-index:5; font-size:11px; color:#fff; background:rgba(0,0,0,.55);
+    padding:3px 6px; border-radius:3px; pointer-events:none; max-width:70%; }
+  #busy { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:7; font-size:12px; color:#fff;
+    background:rgba(0,0,0,.6); padding:6px 10px; border-radius:4px; display:none; pointer-events:none; }
+
+  #lyMenu { position:absolute; left:8px; top:4px; z-index:12; background:var(--btn); color:var(--fg); border:1px solid var(--line); border-radius:6px;
+    padding:8px 12px 10px; box-shadow:0 4px 16px rgba(0,0,0,.5); display:none; max-height:calc(100% - 16px); overflow:auto; min-width:210px; max-width:calc(100% - 16px); }
+  #lyMenu.open { display:block; }
+  #lyMenu h4 { margin:8px 0 3px; font-size:11px; color:var(--mut); font-weight:500; letter-spacing:.04em; }
+  #lyMenu label { display:flex; align-items:center; gap:8px; font-size:13px; padding:5px 0; cursor:pointer; user-select:none; }
+  #lyMenu input { width:17px; height:17px; margin:0; accent-color:var(--on); }
+  #lyMenu .sw { width:12px; height:12px; border-radius:2px; flex:none; border:1px solid #fff8; }
+  #lyMenu .src { margin:8px 0 0; font-size:10px; line-height:1.4; color:var(--mut); max-width:260px; }
+  #drawer { position:absolute; top:0; right:0; bottom:0; width:min(460px,100%); z-index:14; background:var(--bg); border-left:1px solid var(--line);
+    display:none; flex-direction:column; box-shadow:-4px 0 16px rgba(0,0,0,.45); }
+  #drawer.open { display:flex; }
+  #drawer .dh { display:flex; gap:6px; align-items:center; padding:6px 8px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  #drawer .dh .x { margin-left:auto; }
+  #drawer iframe { flex:1; width:100%; border:0; background:var(--bg); }
+  .xcan, .xsvg { position:absolute; left:0; top:0; pointer-events:none; z-index:0; }
+  .xsvg { overflow:visible; }
+  .stn.xr { border-style:solid; border-radius:2px; font-size:11px; }
+  .stn.xp { border-radius:12px; font-size:11px; z-index:3; }
+  .stn.xs { border-color:#64d2ff; background:#e6f7ff; font-size:11px; border-radius:2px; }
+  .stn.xv, .stn.xa { font-size:11px; border-radius:2px; }
+  .stn.xb { font-size:11px; border-color:#bf5af2; background:#f5e8ff; border-radius:2px; }
+  .stn.xb.s1 { border-color:#ffd60a; background:#fff8d6; }
+  .stn.xt { font-size:10px; border-color:#0a84ff; background:#e5f1ff; border-radius:10px; padding:1px 4px; }
+  .stn.v-Y { border-color:#ffd60a; background:#fff8d6; } .stn.v-O { border-color:#ff9f0a; background:#ffe9cc; } .stn.v-R { border-color:#ff453a; background:#ffe1df; }
+  .stn.v-G { border-color:#30d158; } .stn.v-K { border-color:#111; background:#ddd; } .stn.v-N { border-color:#8e8e93; color:#555; background:#eee; }
+  .pt.xr { border-radius:0; clip-path:polygon(50% 0,100% 100%,0 100%); width:13px; height:12px; border:0; }
+  .pt.xp { border-radius:0; transform:translate(-50%,-50%) rotate(45deg); width:10px; height:10px; z-index:3; }
+  .pt.xs { border-radius:1px; width:9px; height:9px; background:#64d2ff; }
+  .pt.xv { border-radius:0; clip-path:polygon(50% 0,100% 100%,0 100%); width:14px; height:13px; border:0; }
+  .pt.xb { background:#bf5af2; width:12px; height:12px; } .pt.xb.s1 { background:#ffd60a; }
+  .pt.xt { background:#0a84ff; width:8px; height:8px; border-width:1px; }
+  .pt.xa { border-radius:2px; width:12px; height:12px; }
+  .pt.v-G { background:#30d158; } .pt.v-Y { background:#ffd60a; } .pt.v-O { background:#ff9f0a; } .pt.v-R { background:#ff453a; } .pt.v-K { background:#111; } .pt.v-N { background:#8e8e93; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <a id="home" href="./" title="Anchorage forecast">←</a>
+  <select id="layerSel" aria-label="Weather layer">
+    <option value="wind">Wind</option><option value="gust">Gusts</option><option value="waves">Waves</option>
+    <option value="swell1">Swell</option><option value="rain">Rain</option><option value="temp">Temp</option>
+    <option value="clouds">Clouds</option><option value="pressure">Pressure</option>
+  </select>
+  <select id="viewSel" aria-label="Region">
+    <option value="sc">Southcentral</option><option value="ci">Cook Inlet</option><option value="pws">Prince William Sound</option>
+    <option value="gulf">Gulf of Alaska</option><option value="se">Southeast</option><option value="int">Interior</option><option value="ak">All Alaska</option>
+  </select>
+  <button id="lyBtn">Layers ▾</button>
+  <button id="brBtn">Briefing</button>
+  <button id="explore">Explore in Windy</button>
+</div>
+<div id="wrap">
+  <iframe id="windy" title="Windy" allow="fullscreen"></iframe>
+  <div id="overlay">
+    <div id="layer"></div>
+    <div id="msg"></div>
+    <div id="pop"></div>
+    <div id="busy">Loading…</div>
+  </div>
+  <div id="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button></div>
+</div>
+<script>
+/* Windy embed with live weather markers on a transparent layer.
+   We own pan/zoom: drag, pinch, double-tap, wheel and +/- move the markers live, then Windy is reloaded at the new
+   centre/zoom so both stay aligned. Airports, buoys, pilot reports and ridgetop stations come from small JSON files
+   that a GitHub Action refreshes every 15 minutes (refresh.py); the other layers are fetched straight from NOAA, USGS, USDA and avalanche.org. */
+const qs = new URLSearchParams(location.search);
+const LIGHT = qs.get('theme') ? qs.get('theme') === 'light' : !!(window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
+if (LIGHT) document.body.classList.add('light');
+const KT_SCA = 21, KT_GALE = 34, FT_Y = 8, FT_R = 12, STALE_MIN = 180, ZMIN = 3, ZMAX = 11;
+const C16 = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+const ARROW = ['↓','↙','←','↖','↑','↗','→','↘'];
+/* region boxes [south, west, north, east]; zoom is chosen to fit the screen */
+const BOXES = { sc:[58.8,-154.3,61.35,-145.3], ci:[58.8,-154.0,61.35,-149.6], pws:[59.4,-149.7,61.25,-145.3], gulf:[55.4,-155.0,60.4,-147.0],
+  se:[54.6,-139.8,60.6,-129.8], int:[62.0,-153.0,67.5,-141.0], ak:[51.2,-168.0,71.5,-130.0] };
+const PRODUCT = { waves:'ecmwfWaves', swell1:'ecmwfWaves' };
+
+const wrap = document.getElementById('wrap'), frame = document.getElementById('windy'), overlay = document.getElementById('overlay'),
+      layer = document.getElementById('layer'), pop = document.getElementById('pop'), busy = document.getElementById('busy'), msg = document.getElementById('msg');
+let region = qs.get('view') === 'all' ? 'sc' : qs.get('view');
+if (!BOXES[region]) region = 'sc';
+let state = { overlay: qs.get('layer') || 'wind', region, explore:false, view:null };
+
+/* ---------- data location: files published by the GitHub Action ---------- */
+function dataBase() {
+  const o = qs.get('data'); if (o) return o.replace(/\/?$/, '/');
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+  if (m) { let repo = location.pathname.split('/')[1] || ''; if (!repo || repo.includes('.')) repo = location.hostname; return 'https://raw.githubusercontent.com/' + m[1] + '/' + repo + '/data/'; }
+  return 'data/';
+}
+const DB = dataBase();
+const getJ = u => fetch(u).then(r => { if (!r.ok) throw new Error(r.status + ' ' + u); return r.json(); });
+const FEED = {};
+
+/* ---------- projection ---------- */
+const S = (z) => 256 * Math.pow(2, z);
+function project(lat, lon, z) { const s = S(z), r = lat * Math.PI / 180; return [(lon + 180) / 360 * s, (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * s]; }
+function unproject(x, y, z) { const s = S(z); return [Math.atan(Math.sinh(Math.PI * (1 - 2 * y / s))) * 180 / Math.PI, x / s * 360 - 180]; }
+function fit(box) {
+  const [s, w, n, e] = box, W = wrap.clientWidth, H = wrap.clientHeight - 60;
+  let z = ZMAX;
+  for (; z > ZMIN; z--) { const [x1, y1] = project(n, w, z), [x2, y2] = project(s, e, z); if (x2 - x1 <= W * 0.95 && y2 - y1 <= H * 0.95) break; }
+  const [x1, y1] = project(n, w, z), [x2, y2] = project(s, e, z);
+  const [lat, lon] = unproject((x1 + x2) / 2, (y1 + y2) / 2, z);
+  return { lat, lon, zoom: z };
+}
+function toScreen(lat, lon, v) {
+  v = v || state.view;
+  const W = wrap.clientWidth, H = wrap.clientHeight, [cx, cy] = project(v.lat, v.lon, v.zoom), [x, y] = project(lat, lon, v.zoom);
+  return [W / 2 + (x - cx), H / 2 + (y - cy)];
+}
+
+/* ---------- Windy ---------- */
+function windyUrl(v) {
+  const p = new URLSearchParams({ type:'map', location:'coordinates', metricRain:'in', metricTemp:'°F', metricWind:'kt',
+    zoom:String(v.zoom), overlay:state.overlay, product: PRODUCT[state.overlay] || 'ecmwf', level:'surface',
+    lat:v.lat.toFixed(4), lon:v.lon.toFixed(4), message:'true' });
+  return 'https://embed.windy.com/embed.html?' + p.toString();
+}
+function load() {
+  setTransform(0, 0, 1, 0, 0);
+  busy.style.display = 'block';
+  frame.src = windyUrl(state.view);
+  pop.style.display = 'none';
+  render();
+}
+frame.addEventListener('load', () => { busy.style.display = 'none'; });
+
+/* ---------- layers ---------- */
+const LKEY = 'wm.pub.layers.v1';
+const DEF = { marine:true, apt:true, ridge:true, snotel:false, raob:true, pirep:true, volc:false, aval:true, aurora:false, tide:false };
+let on; try { on = Object.assign({}, DEF, JSON.parse(localStorage.getItem(LKEY)) || {}); } catch (e) { on = Object.assign({}, DEF); }
+const saveOn = () => { try { localStorage.setItem(LKEY, JSON.stringify(on)); } catch (e) {} };
+const GROUPS = [
+  ['Observations', [['marine','Buoys & coastal stations','#30d158'], ['apt','Airports (METAR)','#64d2ff'], ['ridge','Ridgetop stations','#30d158'], ['snotel','Snow depth (SNOTEL)','#64d2ff'], ['raob','Weather balloons','#bf5af2']]],
+  ['Aviation', [['pirep','Pilot reports (PIREPs)','#ffd60a'], ['volc','Volcanoes (AVO)','#ff9f0a']]],
+  ['Hazards', [['aval','Avalanche danger zones','#f7941e'], ['aurora','Aurora probability','#30d158']]],
+  ['Water', [['tide','Tide stations (tap for times)','#0a84ff']]]];
+const lyBtn = document.getElementById('lyBtn'), brBtn = document.getElementById('brBtn');
+const menu = document.createElement('div'); menu.id = 'lyMenu';
+menu.innerHTML = GROUPS.map(g => '<h4>' + g[0].toUpperCase() + '</h4>' + g[1].map(l => '<label><input type="checkbox" data-k="' + l[0] + '"' + (on[l[0]] ? ' checked' : '') + '><span class="sw" style="background:' + l[2] + '"></span>' + l[1] + '</label>').join('')).join('') +
+  '<p class="src">Data: NWS Aviation Weather Center, NOAA NDBC, CO-OPS and SWPC, USGS / Alaska Volcano Observatory, USDA NRCS SNOTEL, avalanche.org and the Chugach and Hatcher Pass avalanche centers, Iowa Environmental Mesonet (balloon soundings), FAA WeatherCams. Map: Windy.</p>';
+wrap.appendChild(menu);
+['pointerdown','pointerup','wheel','dblclick'].forEach(ev => menu.addEventListener(ev, e => e.stopPropagation()));
+lyBtn.onclick = () => { menu.classList.toggle('open'); lyBtn.classList.toggle('on', menu.classList.contains('open')); };
+menu.addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; on[k] = e.target.checked; saveOn(); if (on[k]) ensure(k); render(); });
+
+/* briefing drawer: text reports page + FAA camera map for the current view */
+const drawer = document.createElement('div'); drawer.id = 'drawer';
+drawer.innerHTML = '<div class="dh"><button data-d="rep" class="on">Reports</button><button data-d="cam">FAA cameras (this area)</button><button class="x" data-d="close">Close ✕</button></div><iframe title="Briefing"></iframe>';
+wrap.appendChild(drawer);
+['pointerdown','pointerup','wheel','dblclick'].forEach(ev => drawer.addEventListener(ev, e => e.stopPropagation()));
+const dFrame = drawer.querySelector('iframe');
+const camUrl = () => { const v = state.view, W = wrap.clientWidth, H = wrap.clientHeight, [cx, cy] = project(v.lat, v.lon, v.zoom);
+  const a = unproject(cx - W / 2, cy + H / 2, v.zoom), b = unproject(cx + W / 2, cy - H / 2, v.zoom);
+  return 'https://weathercams.faa.gov/map/' + [a[1], a[0], b[1], b[0]].map(n => (+n).toFixed(3)).join(','); };
+const repUrl = 'reports.html?embed=1' + (LIGHT ? '' : '&theme=hmi');
+const openD = which => { drawer.classList.add('open'); brBtn.classList.add('on'); drawer.querySelectorAll('.dh button[data-d]').forEach(b => b.classList.toggle('on', b.dataset.d === which));
+  const u = which === 'cam' ? camUrl() : repUrl; if (dFrame.dataset.u !== u) { dFrame.dataset.u = u; dFrame.src = u; } };
+brBtn.onclick = () => drawer.classList.contains('open') ? (drawer.classList.remove('open'), brBtn.classList.remove('on')) : openD('rep');
+drawer.querySelector('.dh').onclick = e => { const d = e.target.dataset.d; if (!d) return; if (d === 'close') { drawer.classList.remove('open'); brBtn.classList.remove('on'); } else openD(d); };
+
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ago = ms => { const a = Math.max(0, Math.round((Date.now() - ms) / 60000)); return a < 60 ? a + ' min ago' : a < 1440 ? Math.round(a / 60) + ' h ago' : Math.round(a / 1440) + ' d ago'; };
+const akt = (ms, o) => new Date(ms).toLocaleString('en-US', Object.assign({timeZone:'America/Anchorage', month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}, o || {}));
+const F = c => Math.round(c * 9 / 5 + 32), FT = m => Math.round(m * 3.28084 / 100) * 100;
+const cmp = v => v == null ? '' : ' from ' + C16[Math.round(v / 22.5) % 16] + ' (' + Math.round(v) + '°)';
+
+/* ---------- fetched layers ---------- */
+const SNOTEL = [['1070:AK:SNTL','Anchorage Hillside',1910,61.11315,-149.68345],['946:AK:SNTL','Indian Pass',2400,61.06577,-149.48543],['1332:AK:SNTL','Elmendorf Field',170,61.24777,-149.82331],['954:AK:SNTL','Turnagain Pass',1860,60.78043,-149.18325],['1328:AK:SNTLT','Tincan',3370,60.74667,-149.12755],['1103:AK:SNTL','Mt. Alyeska',1500,60.95842,-149.08858],['1091:AK:SNTL','Independence Mine',3450,61.79001,-149.2839],['641:AK:SNTL','Frostbite Bottom',2690,61.74699,-149.26769],['1035:AK:SNTL','Moraine',2010,61.37727,-148.99917],['956:AK:SNTL','Grandview',1070,60.60832,-149.06313],['955:AK:SNTL','Summit Creek',1340,60.61713,-149.53128],['959:AK:SNTL','Cooper Lake',1150,60.39027,-149.6936],['964:AK:SNTL','Grouse Creek Divide',720,60.25965,-149.34228],['1092:AK:SNTL','Exit Glacier',360,60.18957,-149.6228],['1062:AK:SNTL','Anchor River Divide',1650,59.8608,-151.31494],['1003:AK:SNTL','McNeil Canyon',1350,59.74521,-151.25839],['1037:AK:SNTL','Nuka Glacier',1230,59.69804,-150.71163],['1265:AK:SNTL','Lower Kachemak Creek',1960,59.73516,-150.69429],['1064:AK:SNTL','Middle Fork Bradley',2330,59.77711,-150.75698],['2044:AK:SNTL','Spring Creek',590,61.65653,-149.12926],['967:AK:SNTL','Susitna Valley High',360,62.13245,-150.04391],['1267:AK:SNTL','Alexander Lake',170,61.7493,-150.89199],['1071:AK:SNTL','Esther Island',50,60.798,-148.0857]];
+const cache = {}, busyK = {}, TTL = { snotel:30, volc:60, raob:60, tide:1440, aurora:30, aval:60, feeds:5 };
+async function ensure(k) {
+  if (!TTL[k] || busyK[k] || (cache[k] && Date.now() - cache[k].t < TTL[k] * 60e3)) return;
+  busyK[k] = true;
+  try { cache[k] = { t:Date.now(), rows:await LOAD[k]() }; }
+  catch (e) { console.error('layer ' + k, e); cache[k] = { t:Date.now() - (TTL[k] - 3) * 60e3, rows:[], err:String(e) }; }
+  busyK[k] = false; render();
+}
+function sounding(prof) {
+  const P = prof.filter(p => p.hght != null && p.tmpc != null && p.hght >= 0).sort((a, b) => a.hght - b.hght);
+  if (P.length < 10) return null;
+  const sfc = P[0], frz = [];
+  for (let i = 1; i < P.length; i++) { const a = P[i - 1], b = P[i]; if ((a.tmpc > 0) !== (b.tmpc > 0)) frz.push({ h:a.hght + (0 - a.tmpc) * (b.hght - a.hght) / (b.tmpc - a.tmpc), up:b.tmpc > 0 }); }
+  const lowMax = P.filter(p => p.hght - sfc.hght <= 3000).reduce((m, p) => p.tmpc > m.tmpc ? p : m, sfc);
+  const aloft = P.filter(p => p.hght - sfc.hght < 4000).reduce((m, p) => p.tmpc > m.tmpc ? p : m, sfc);
+  const warm = sfc.tmpc <= 0 && aloft.tmpc > 0 ? aloft : null;
+  const top = frz.filter(f => !f.up && f.h - sfc.hght < 6000).pop();
+  const p850 = prof.find(x => x.pres === 850 && x.tmpc != null), p500 = prof.find(x => x.pres === 500 && x.sknt != null);
+  return { sfc, warm, inv:lowMax.tmpc - sfc.tmpc, invTop:lowMax.hght, fzl: sfc.tmpc <= 0 && !warm ? 0 : top ? top.h : null, p850, p500 };
+}
+const LOAD = {
+  async feeds() {
+    const b = Math.floor(Date.now() / 3e5);
+    await Promise.all(['metars','ndbc','pireps','ridge'].map(async n => {
+      try { FEED[n] = await getJ(DB + n + '.json?b=' + b); } catch (e) { if (!FEED[n]) FEED[n] = { err:String(e), rows:[] }; }
+    }));
+    return [];
+  },
+  async snotel() {
+    const d = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+    const j = await getJ('https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?stationTriplets=' + SNOTEL.map(s => s[0]).join(',') + '&elements=SNWD,WTEQ&duration=HOURLY&beginDate=' + d(-2) + '&endDate=' + d(1));
+    const by = {}; for (const s of j) for (const e of (s.data || [])) by[s.stationTriplet + e.stationElement.elementCode] = (e.values || []).filter(v => v.value != null);
+    const ts = v => Date.parse(v.date.replace(' ', 'T') + ':00-09:00');
+    return SNOTEL.map(([id, name, elev, lat, lon]) => {
+      const sd = by[id + 'SNWD'] || [], we = by[id + 'WTEQ'] || [], last = sd[sd.length - 1], lt = last ? ts(last) : null;
+      const prev = last ? sd.filter(v => ts(v) <= lt - 23.5 * 3600e3).pop() : null;
+      return { name, elev, lat, lon, sd:last ? last.value : null, ch:last && prev ? last.value - prev.value : null, swe:we.length ? we[we.length - 1].value : null, t:lt };
+    });
+  },
+  async volc() {
+    const [mon, geo] = await Promise.all([getJ('https://volcanoes.usgs.gov/hans-public/api/volcano/getMonitoredVolcanoes'), getJ('https://volcanoes.usgs.gov/vsc/api/volcanoApi/geojson')]);
+    const pos = {}; for (const f of geo.features) pos[f.properties.vnum] = f.geometry.coordinates;
+    return mon.filter(v => v.obs_abbr === 'avo' && pos[v.vnum]).map(v => ({ name:v.volcano_name, color:v.color_code, alert:v.alert_level, url:v.notice_url, sent:v.sent_unixtime * 1000, lon:pos[v.vnum][0], lat:pos[v.vnum][1] }));
+  },
+  async raob() {
+    const now = new Date(), times = [];
+    let t = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours() >= 12 ? 12 : 0);
+    for (let i = 0; i < 4; i++, t -= 12 * 3600e3) times.push(t);
+    const fmt = t => { const d = new Date(t); return d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0') + String(d.getUTCHours()).padStart(2, '0') + '00'; };
+    const [geo, ...res] = await Promise.all([getJ('https://mesonet.agron.iastate.edu/geojson/network.py?network=RAOB'), ...times.map(t => getJ('https://mesonet.agron.iastate.edu/json/raob.py?ts=' + fmt(t)).catch(() => ({ profiles:[] })))]);
+    const pos = {}; for (const f of geo.features) pos[f.id || f.properties.sid] = [f.geometry.coordinates[1], f.geometry.coordinates[0], f.properties.sname];
+    const best = {};
+    for (const r of res) for (const p of r.profiles || []) {
+      const ps = pos[p.station]; if (!ps || ps[0] < 50 || ps[1] > -129 || ps[1] < -180 || p.profile.length < 20) continue;
+      const v = Date.parse(p.valid); if (!best[p.station] || v > best[p.station].valid) best[p.station] = { id:p.station, name:ps[2], lat:ps[0], lon:ps[1], valid:v, s:sounding(p.profile) };
+    }
+    return Object.values(best).filter(b => b.s);
+  },
+  async tide() {
+    const j = await getJ('https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations.json?type=tidepredictions&units=english');
+    return j.stations.filter(s => s.state === 'AK' && s.type === 'R').map(s => ({ id:s.id, name:s.name, lat:+s.lat, lon:+s.lng }));
+  },
+  async aurora() {
+    const j = await getJ('https://services.swpc.noaa.gov/json/ovation_aurora_latest.json');
+    const g = j.coordinates.filter(c => c[2] >= 3 && c[1] >= 45).map(c => [c[0] > 180 ? c[0] - 360 : c[0], c[1], c[2]]);
+    g.fc = Date.parse(j['Forecast Time']); return g;
+  },
+  async aval() {
+    const j = await getJ('https://api.avalanche.org/v2/public/products/map-layer');
+    return j.features.filter(f => f.properties.state === 'AK' && f.geometry).map(f => ({ p:f.properties, g:f.geometry }));
+  }
+};
+
+/* ---------- drawing ---------- */
+let C = [];   // marker candidates for this render
+const inView = (x, y, m) => { m = m == null ? 40 : m; return !(x < -m || y < -m || x > wrap.clientWidth + m || y > wrap.clientHeight + m); };
+function add(lat, lon, o) { const [x, y] = toScreen(lat, lon); if (!inView(x, y)) return; o.x = x; o.y = y; o.sev = o.sev || 0;
+  o.score = (o.sev >= 3 ? -100 : o.sev * 100) + (o.w || 0); C.push(o); }
+const DANGER = { 1:['Low','G'], 2:['Moderate','Y'], 3:['Considerable','O'], 4:['High','R'], 5:['Extreme','K'] };
+
+function drawAurora() {
+  const c = cache.aurora; if (!on.aurora || !c || !c.rows.length) return;
+  const W = wrap.clientWidth, H = wrap.clientHeight, cv = document.createElement('canvas');
+  cv.className = 'xcan'; cv.width = W; cv.height = H; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  const ctx = cv.getContext('2d');
+  for (const [lon, lat, p] of c.rows) {
+    const [x1, y1] = toScreen(lat + 0.5, lon - 0.5), [x2, y2] = toScreen(lat - 0.5, lon + 0.5);
+    if (x2 < 0 || y2 < 0 || x1 > W || y1 > H) continue;
+    const a = Math.min(p / 60, 1);
+    ctx.fillStyle = p >= 50 ? 'rgba(255,69,58,' + (0.25 + a * 0.35) + ')' : 'rgba(48,209,88,' + (0.12 + a * 0.45) + ')';
+    ctx.fillRect(x1, y1, x2 - x1 + 0.5, y2 - y1 + 0.5);
+  }
+  layer.insertBefore(cv, layer.firstChild);
+}
+function drawAval() {
+  const c = cache.aval; if (!on.aval || !c) return;
+  const W = wrap.clientWidth, H = wrap.clientHeight, ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg'); svg.setAttribute('class', 'xsvg'); svg.setAttribute('width', W); svg.setAttribute('height', H);
+  for (const z of c.rows) {
+    const polys = z.g.type === 'Polygon' ? [z.g.coordinates] : z.g.type === 'MultiPolygon' ? z.g.coordinates : [];
+    let d = '', sx = 0, sy = 0, n = 0;
+    for (const poly of polys) for (const ring of poly) { ring.forEach((pt, i) => { const [x, y] = toScreen(pt[1], pt[0]); d += (i ? 'L' : 'M') + x.toFixed(1) + ',' + y.toFixed(1); sx += x; sy += y; n++; }); d += 'Z'; }
+    if (!n) continue;
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', d); path.setAttribute('fill', z.p.color || '#888'); path.setAttribute('fill-opacity', z.p.danger_level > 0 ? 0.35 : 0.15);
+    path.setAttribute('stroke', z.p.stroke || '#555'); path.setAttribute('stroke-width', 1.5);
+    svg.appendChild(path);
+    const cx = sx / n, cy = sy / n; if (!inView(cx, cy)) continue;
+    const dl = DANGER[z.p.danger_level], code = dl ? dl[1] : 'N', [lat, lon] = unproject(...(() => { const v = state.view, W2 = wrap.clientWidth, H2 = wrap.clientHeight, [vx, vy] = project(v.lat, v.lon, v.zoom); return [vx + cx - W2 / 2, vy + cy - H2 / 2, v.zoom]; })());
+    add(lat, lon, { w:8, sev:z.p.danger_level >= 4 ? 2 : z.p.danger_level === 3 ? 1 : 0, cls:'xa v-' + code,
+      label:(dl ? z.p.danger_level + ' ' + dl[0] : 'No rating') + '<small>' + esc(z.p.name) + '</small>',
+      pop:'<b>' + esc(z.p.name) + '</b><br>Avalanche danger: ' + (dl ? z.p.danger_level + ' ' + dl[0] : 'no rating') + (z.p.end_date ? '<br>Valid until ' + esc(akt(Date.parse(z.p.end_date + 'Z'))) : '') +
+        '<br>' + esc(z.p.travel_advice || '') + '<br><a href="' + esc(z.p.link) + '" target="_blank" rel="noopener">Full forecast (' + esc(z.p.center_id) + ')</a>' });
+  }
+  layer.insertBefore(svg, layer.firstChild);
+}
+const feedAge = n => FEED[n] && FEED[n].updated ? FEED[n].updated * 1000 : null;
+function marineRows() {
+  const out = [], f = FEED.ndbc; if (!on.marine || !f) return;
+  for (const r of f.rows) {
+    const t = r.t * 1000, age = Math.round((Date.now() - t) / 60000);
+    const ws = r.wspd, g = r.gst, wd = r.wdir, h = r.wvht, p = r.dpd;
+    const pk = Math.max(ws || 0, g || 0);
+    const sev = age > STALE_MIN ? 3 : (pk >= KT_GALE || (h || 0) >= FT_R) ? 2 : (pk >= KT_SCA || (h || 0) >= FT_Y) ? 1 : 0;
+    const wt = ws != null ? Math.round(ws) + (g != null ? 'g' + Math.round(g) : '') + (wd != null && ws > 0 ? ARROW[Math.round(wd / 45) % 8] : '') : '';
+    const vt = h != null ? h.toFixed(1) + "'" + (p != null ? '/' + Math.round(p) + 's' : '') : '';
+    add(r.lat, r.lon, { w:7, sev, cls:'', label:(sev === 3 ? '–' : (wt || vt || (r.atmp != null ? Math.round(r.atmp) + '°' : '–'))) + (sev !== 3 && wt && vt ? '<small>' + vt + '</small>' : ''),
+      pop:'<b>' + esc(r.name) + '</b> (' + esc(r.id) + ')<br>' + (ws != null ? 'Wind ' + (ws === 0 ? 'calm' : ws.toFixed(1) + ' kn') + (g != null ? ', gust ' + g.toFixed(1) : '') + cmp(wd) + '<br>' : '') +
+        (h != null ? 'Seas ' + h.toFixed(1) + ' ft' + (p != null ? ' @ ' + Math.round(p) + ' s' : '') + cmp(r.mwd) + '<br>' : '') +
+        (r.atmp != null ? 'Air ' + Math.round(r.atmp) + '°F  ' : '') + (r.wtmp != null ? 'Water ' + Math.round(r.wtmp) + '°F' : '') + ((r.atmp != null || r.wtmp != null) ? '<br>' : '') +
+        (r.pres != null ? 'Pressure ' + r.pres.toFixed(1) + ' hPa<br>' : '') + 'Reported ' + ago(t) });
+  }
+}
+function airportRows() {
+  const f = FEED.metars; if (!on.apt || !f) return;
+  for (const r of f.rows) {
+    const t = r.t * 1000, age = Math.round((Date.now() - t) / 60000), ws = r.wspd, g = r.wgst, wd = r.wdir, vis = r.vis, ceil = r.ceil, cat = r.cat;
+    const pk = Math.max(ws || 0, g || 0);
+    const sev = age > STALE_MIN ? 3 : (pk >= KT_GALE || cat === 'LIFR') ? 2 : (pk >= KT_SCA || cat === 'IFR') ? 1 : 0;
+    const wt = ws != null ? Math.round(ws) + (g != null ? 'g' + Math.round(g) : '') + (wd != null && ws > 0 ? ARROW[Math.round(wd / 45) % 8] : '') : '';
+    const restr = ((vis != null && vis < 5) || (ceil != null && ceil < 3000)) ? (vis != null && vis < 10 ? vis + 'mi ' : '') + (ceil != null ? Math.round(ceil) + 'ft' : '') : '';
+    const inHg = r.altim == null ? null : r.altim > 800 ? r.altim * 0.02953 : r.altim;
+    add(r.lat, r.lon, { w:6, sev, cls:'apt', label:'✈ ' + (sev === 3 ? '–' : (wt || (ws === 0 ? 'calm' : '–'))) + (restr ? '<small>' + restr + '</small>' : ''),
+      pop:'<b>' + esc(r.name) + '</b> (' + esc(r.id) + ')<br>' + (ws != null ? 'Wind ' + (ws === 0 ? 'calm' : ws + ' kn') + (g != null ? ', gust ' + g : '') + (wd != null ? cmp(wd) : '') + '<br>' : '') +
+        'Visibility ' + (vis == null ? '—' : vis >= 10 ? '10+ mi' : vis + ' mi') + '<br>Ceiling ' + (ceil == null ? 'none' : Math.round(ceil) + ' ft') + (cat ? ' · ' + esc(cat) : '') + '<br>' +
+        (r.wx ? 'Weather ' + esc(r.wx) + '<br>' : '') + (r.temp != null ? 'Air ' + F(r.temp) + '°F' + (r.dewp != null ? ', dew point ' + F(r.dewp) + '°F' : '') + '<br>' : '') +
+        (inHg != null && inHg > 25 && inHg < 32 ? 'Altimeter ' + inHg.toFixed(2) + ' inHg<br>' : '') + 'Reported ' + ago(t) +
+        (r.raw ? '<br><small class="raw">' + esc(r.raw.replace(/^(METAR|SPECI)\s+/, '')) + '</small>' : '') +
+        '<br><a href="https://weathercams.faa.gov/map/' + (r.lon - 0.15).toFixed(3) + ',' + (r.lat - 0.08).toFixed(3) + ',' + (r.lon + 0.15).toFixed(3) + ',' + (r.lat + 0.08).toFixed(3) + '" target="_blank" rel="noopener">FAA cameras here</a>' });
+  }
+}
+function collect() {
+  marineRows(); airportRows();
+  const pf = FEED.pireps;
+  if (on.pirep && pf) for (const r of pf.rows) {
+    const [t, lat, lon, alt, ac, raw, ice, turb, urg] = r;
+    const lv = s => !s ? 0 : /SEV|EXTM/.test(s) ? 2 : /MOD/.test(s) ? 1 : 0, sev = urg ? 2 : Math.max(lv(ice), lv(turb));
+    const fl = alt ? (alt >= 18000 ? 'FL' + Math.round(alt / 100) : Math.round(alt / 100) * 100 + "'") : 'SFC';
+    const tag = (ice && !/NEG/.test(ice) ? ' IC' : '') + (turb && !/NEG/.test(turb) ? ' TB' : '');
+    const txt = String(raw || '').replace(/^[\s\S]*?(?=\b[A-Z0-9]{3,4} UU?A\b)/, '');
+    add(lat, lon, { w:9, sev, cls:'xp', label:'PIREP ' + fl + tag, pop:'<b>' + (urg ? 'URGENT ' : '') + 'Pilot report</b><br>' + esc(akt(Date.parse(t))) + ' (' + ago(Date.parse(t)) + ')<br>' + (ac ? 'Aircraft ' + esc(ac) + '<br>' : '') +
+      'Altitude ' + (alt ? alt.toLocaleString() + ' ft' : 'surface/unknown') + '<br>' + (ice ? 'Icing ' + esc(ice) + '<br>' : '') + (turb ? 'Turbulence ' + esc(turb) + '<br>' : '') + '<small class="raw">' + esc(txt) + '</small>' });
+  }
+  const rf = FEED.ridge;
+  if (on.ridge && rf) for (const r of rf.rows) {
+    const t = r.utc ? Date.parse(r.utc.replace(' ', 'T') + ':00Z') : null, stale = !t || Date.now() - t > 3 * 3600e3;
+    const kt = v => v == null ? null : Math.round(v * 0.868976), ws = kt(r.wspd), g = kt(r.gust), pk = Math.max(ws || 0, g || 0);
+    const sev = stale ? 3 : pk >= KT_GALE ? 2 : pk >= KT_SCA ? 1 : 0;
+    const wt = ws == null ? '' : ws + (g != null ? 'g' + g : '') + (r.wdir != null && ws > 0 ? ARROW[Math.round(r.wdir / 45) % 8] : '');
+    const tt = r.temp != null ? Math.round(r.temp) + '°F' : '';
+    add(r.lat, r.lon, { w:8, sev, cls:'xr', label:'▲ ' + (stale ? 'no data' : (wt || tt || '–')) + (!stale && wt && tt ? '<small>' + tt + '</small>' : ''),
+      pop:'<b>' + esc(r.name) + '</b>' + (r.elev ? ' · ' + r.elev + ' ft' : '') + '<br>' + (r.wspd != null ? 'Wind ' + r.wspd + ' mph (' + ws + ' kn)' + (r.gust != null ? ', gust ' + r.gust + ' mph' : '') + (r.wdir != null ? ' from ' + C16[Math.round(r.wdir / 22.5) % 16] : '') + '<br>' : '') +
+        (r.temp != null ? 'Temp ' + r.temp + '°F' + (r.rh != null ? ', RH ' + r.rh + '%' : '') + '<br>' : '') + 'Reported ' + (t ? ago(t) : 'no data') + '<br><small>Avalanche-center ridgetop station; map position approximate</small>' });
+  }
+  if (on.snotel && cache.snotel) for (const r of cache.snotel.rows) {
+    add(r.lat, r.lon, { w:3, sev:!r.t || Date.now() - r.t > 6 * 3600e3 ? 3 : 0, cls:'xs', label:(r.sd == null ? '–' : r.sd + '"') + (r.ch ? '<small>' + (r.ch > 0 ? '+' : '') + r.ch + '" 24h</small>' : ''),
+      pop:'<b>' + esc(r.name) + '</b> SNOTEL · ' + r.elev + ' ft<br>Snow depth ' + (r.sd == null ? '—' : r.sd + ' in') + (r.ch != null ? ' (' + (r.ch > 0 ? '+' : '') + r.ch + ' in / 24 h)' : '') + '<br>Snow water ' + (r.swe == null ? '—' : r.swe.toFixed(1) + ' in') + '<br>Reported ' + (r.t ? ago(r.t) : 'no data') });
+  }
+  if (on.raob && cache.raob) for (const b of cache.raob.rows) {
+    const s = b.s, fz = s.fzl === 0 ? 'SFC' : s.fzl == null ? '–' : FT(s.fzl) + "'";
+    add(b.lat, b.lon, { w:5, sev:s.warm ? 1 : 0, cls:'xb', label:'◉ FZL ' + fz + (s.warm ? '<small>warm layer aloft</small>' : s.inv >= 1 ? '<small>inversion +' + Math.round(s.inv * 1.8) + '°F</small>' : ''),
+      pop:'<b>Weather balloon · ' + esc(b.name) + '</b><br>' + esc(akt(b.valid)) + ' sounding (' + ago(b.valid) + '; launched about 1 h earlier)<table class="tb"><tr><td>Surface</td><td>' + F(s.sfc.tmpc) + '°F</td></tr><tr><td>Freezing level</td><td>' + (s.fzl === 0 ? 'surface' : s.fzl == null ? '—' : FT(s.fzl).toLocaleString() + ' ft') + '</td></tr>' +
+        '<tr><td>Inversion</td><td>' + (s.inv >= 1 ? '+' + Math.round(s.inv * 1.8) + '°F to ' + FT(s.invTop).toLocaleString() + ' ft' : 'none') + '</td></tr>' + (s.warm ? '<tr><td>Warm layer</td><td>' + F(s.warm.tmpc) + '°F at ' + FT(s.warm.hght).toLocaleString() + ' ft</td></tr>' : '') +
+        (s.p850 ? '<tr><td>850 mb</td><td>' + F(s.p850.tmpc) + '°F</td></tr>' : '') + (s.p500 ? '<tr><td>500 mb wind</td><td>' + String(s.p500.drct).padStart(3, '0') + '° ' + s.p500.sknt + ' kt</td></tr>' : '') + '</table>' + (s.warm ? '<small>Warm layer over sub-freezing surface = freezing-rain setup</small>' : '') });
+  }
+  if (on.volc && cache.volc) for (const v of cache.volc.rows) {
+    const c = { GREEN:'G', YELLOW:'Y', ORANGE:'O', RED:'R' }[v.color] || 'N';
+    add(v.lat, v.lon, { w:5, sev:c === 'R' ? 2 : c === 'G' || c === 'N' ? 0 : 1, cls:'xv v-' + c, label:esc(v.name),
+      pop:'<b>' + esc(v.name) + '</b><br>Aviation color ' + esc(v.color) + '<br>Alert level ' + esc(v.alert) + '<br>Last notice ' + esc(akt(v.sent)) + '<br><a href="' + esc(v.url) + '" target="_blank" rel="noopener">AVO notice</a>' });
+  }
+  if (on.tide && cache.tide) for (const s of cache.tide.rows) {
+    add(s.lat, s.lon, { w:1, sev:0, cls:'xt', label:state.view.zoom >= 9 ? 'tide' : null, pop:'<b>' + esc(s.name) + '</b><br>Loading tide times…', extra:{ tide:s.id } });
+  }
+}
+const plain = l => String(l).replace(/<small>/g, '\n').replace(/<[^>]+>/g, '').split('\n');
+function render() {
+  layer.innerHTML = ''; C = [];
+  drawAurora(); drawAval(); collect();
+  C.sort((a, b) => b.score - a.score);
+  const boxes = [], hit = (b) => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  const labels = state.view.zoom >= 6; let shown = 0;
+  for (const c of C) {
+    let el, box;
+    if (labels && c.label != null) {
+      const ln = plain(c.label), w = Math.max(...ln.map(s => s.length)) * 7 + 14, h = ln.length * 12 + 8;
+      box = [c.x - w / 2, c.y - h / 2, c.x + w / 2, c.y + h / 2];
+      if (!hit(box)) { el = document.createElement('div'); el.className = 'stn ' + c.cls + ' s' + c.sev; el.innerHTML = c.label; }
+    }
+    if (!el) {
+      box = [c.x - 8, c.y - 8, c.x + 8, c.y + 8];
+      if (hit(box)) continue;
+      el = document.createElement('div'); el.className = 'pt ' + c.cls + ' s' + c.sev;
+    }
+    boxes.push(box);
+    el.style.left = c.x + 'px'; el.style.top = c.y + 'px';
+    el.dataset.pop = c.pop; el.dataset.x = c.x; el.dataset.y = c.y;
+    if (c.extra) Object.assign(el.dataset, c.extra);
+    layer.appendChild(el); shown++;
+  }
+  const upd = Math.max(feedAge('metars') || 0, feedAge('ndbc') || 0, feedAge('pireps') || 0);
+  let m = upd ? 'Stations ' + akt(upd, { month:undefined, day:undefined }) + ' (' + ago(upd) + ')' : (FEED.metars ? 'Station data not published yet (run the Refresh weather data action)' : 'Loading stations…');
+  if (on.aurora && cache.aurora && cache.aurora.rows.fc) m += ' · Aurora fcst ' + akt(cache.aurora.rows.fc, { month:undefined, day:undefined });
+  msg.textContent = m;
+}
+function showPop(el) {
+  const x = +el.dataset.x, y = +el.dataset.y;
+  pop.innerHTML = el.dataset.pop; pop.style.display = 'block';
+  pop.style.left = Math.max(4, Math.min(x + 12, overlay.clientWidth - 268)) + 'px';
+  pop.style.top = Math.max(4, Math.min(y + 12, overlay.clientHeight - 150)) + 'px';
+  const id = el.dataset.tide; if (!id) return;
+  const fill = rows => { if (pop.style.display === 'none') return;
+    pop.innerHTML = el.dataset.pop.replace('Loading tide times…', '') + '<table class="tb">' + rows.map(e => '<tr><td>' + (e.h ? '▲ High' : '▼ Low') + '</td><td>' + esc(akt(e.t, { month:undefined, day:undefined, weekday:'short' })) + '</td><td>' + e.v.toFixed(1) + ' ft</td></tr>').join('') + '</table><small>NOAA predictions, MLLW</small>'; };
+  if (tideCache[id] && Date.now() - tideCache[id].t < 3600e3) return fill(tideCache[id].rows);
+  const d = new Date(Date.now() - 3600e3), b = d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0') + String(d.getUTCDate()).padStart(2, '0') + ' ' + String(d.getUTCHours()).padStart(2, '0') + ':00';
+  getJ('https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&datum=MLLW&units=english&time_zone=gmt&format=json&interval=hilo&application=anchorage_weather_map&range=36&station=' + id + '&begin_date=' + encodeURIComponent(b))
+    .then(j => { const rows = (j.predictions || []).map(p => ({ t:Date.parse(p.t.replace(' ', 'T') + ':00Z'), v:+p.v, h:p.type === 'H' })).slice(0, 5); tideCache[id] = { t:Date.now(), rows }; fill(rows); })
+    .catch(() => { pop.innerHTML = el.dataset.pop.replace('Loading tide times…', 'Tide times unavailable'); });
+}
+const tideCache = {};
+
+/* ---------- gestures ---------- */
+function setTransform(dx, dy, scale, ox, oy) {   // live preview while dragging / pinching
+  const t = 'translate(' + dx + 'px,' + dy + 'px) translate(' + ox + 'px,' + oy + 'px) scale(' + scale + ') translate(' + (-ox) + 'px,' + (-oy) + 'px)';
+  frame.style.transform = t; layer.style.transform = t;
+}
+function moveTo(dx, dy, zoomDelta, ox, oy) {     // commit: new centre (and zoom about point ox,oy), reload Windy
+  const v = state.view, W = wrap.clientWidth, H = wrap.clientHeight;
+  const [cx, cy] = project(v.lat, v.lon, v.zoom);
+  let px = cx - dx, py = cy - dy, z = v.zoom;
+  if (zoomDelta) {
+    const nz = Math.max(ZMIN, Math.min(ZMAX, v.zoom + zoomDelta));
+    if (nz !== v.zoom) {
+      const ax = px + (ox - W / 2), ay = py + (oy - H / 2);      // world point under the gesture centre
+      const k = Math.pow(2, nz - v.zoom);
+      px = ax * k - (ox - W / 2); py = ay * k - (oy - H / 2); z = nz;
+    }
+  }
+  const [lat, lon] = unproject(px, py, z);
+  state.view = { lat, lon, zoom:z };
+  load();
+}
+const pts = new Map();
+let g0 = null, lastTap = 0;
+const rel = (e) => { const r = overlay.getBoundingClientRect(); return { x:e.clientX - r.left, y:e.clientY - r.top }; };
+overlay.addEventListener('pointerdown', (e) => {
+  overlay.setPointerCapture(e.pointerId);
+  const q = rel(e);
+  pts.set(e.pointerId, { x:q.x, y:q.y, target:e.target });
+  startGesture();
+});
+overlay.addEventListener('pointermove', (e) => {
+  if (!pts.has(e.pointerId) || !g0) return;
+  const p = pts.get(e.pointerId), q = rel(e); p.x = q.x; p.y = q.y;
+  const c = centroid(), d = spread();
+  const scale = g0.d && d ? d / g0.d : 1;
+  g0.dx = c.x - g0.c.x; g0.dy = c.y - g0.c.y; g0.scale = scale;
+  if (Math.abs(g0.dx) + Math.abs(g0.dy) > 4 || Math.abs(scale - 1) > 0.03) { g0.moved = true; overlay.classList.add('dragging'); pop.style.display = 'none'; }
+  if (g0.moved) setTransform(g0.dx, g0.dy, scale, g0.c.x, g0.c.y);
+});
+function endPointer(e) {
+  if (!pts.has(e.pointerId)) return;
+  const p = pts.get(e.pointerId);
+  pts.delete(e.pointerId);
+  if (pts.size > 0) { startGesture(); return; }           // one finger lifted mid-pinch: keep going with the rest
+  overlay.classList.remove('dragging');
+  const g = g0; g0 = null;
+  if (!g) return;
+  if (g.moved) {
+    const zd = g.scale > 1.35 ? (g.scale > 2.6 ? 2 : 1) : g.scale < 0.74 ? (g.scale < 0.38 ? -2 : -1) : 0;
+    if (zd) moveTo(g.dx, g.dy, zd, g.c.x + g.dx, g.c.y + g.dy);
+    else if (Math.abs(g.dx) + Math.abs(g.dy) > 4) moveTo(g.dx, g.dy, 0);
+    else setTransform(0, 0, 1, 0, 0);
+    return;
+  }
+  // a tap
+  const stn = p.target && p.target.closest ? p.target.closest('.stn,.pt') : null;
+  if (stn) { showPop(stn); return; }
+  const now = Date.now();
+  if (now - lastTap < 320) { lastTap = 0; moveTo(0, 0, 1, p.x, p.y); return; }   // double-tap: zoom in here
+  lastTap = now; pop.style.display = 'none';
+}
+overlay.addEventListener('pointerup', endPointer);
+overlay.addEventListener('pointercancel', endPointer);
+function startGesture() {
+  const c = centroid();
+  const prev = g0 || { dx:0, dy:0, scale:1, moved:false };      // carry over movement already shown so the preview doesn't jump
+  g0 = { c:{ x:c.x - prev.dx, y:c.y - prev.dy }, d:spread() / (prev.scale || 1), dx:prev.dx, dy:prev.dy, scale:prev.scale, moved:prev.moved };
+}
+function centroid() { let x = 0, y = 0; for (const p of pts.values()) { x += p.x; y += p.y; } const n = pts.size || 1; return { x:x / n, y:y / n }; }
+function spread() { if (pts.size < 2) return 0; const a = [...pts.values()]; return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
+let wheelT = null, wheelAcc = 0;
+overlay.addEventListener('wheel', (e) => {
+  e.preventDefault(); wheelAcc += e.deltaY;
+  clearTimeout(wheelT);
+  const q = rel(e);
+  wheelT = setTimeout(() => { const zd = wheelAcc < 0 ? 1 : -1; wheelAcc = 0; moveTo(0, 0, zd, q.x, q.y); }, 180);
+}, { passive:false });
+document.getElementById('zin').onclick = () => moveTo(0, 0, 1, wrap.clientWidth / 2, wrap.clientHeight / 2);
+document.getElementById('zout').onclick = () => moveTo(0, 0, -1, wrap.clientWidth / 2, wrap.clientHeight / 2);
+
+/* ---------- controls ---------- */
+const layerSel = document.getElementById('layerSel'), viewSel = document.getElementById('viewSel');
+layerSel.value = state.overlay; viewSel.value = state.region;
+layerSel.onchange = () => { state.overlay = layerSel.value; load(); };
+viewSel.onchange = () => { state.region = viewSel.value; state.view = fit(BOXES[state.region]); load(); };
+document.getElementById('explore').onclick = (e) => {
+  state.explore = !state.explore;
+  e.target.classList.toggle('on', state.explore);
+  e.target.textContent = state.explore ? 'Show stations' : 'Explore in Windy';
+  overlay.classList.toggle('explore', state.explore);
+  document.getElementById('zoom').style.display = state.explore ? 'none' : '';
+  if (!state.explore) load();                     // Windy may have been moved: snap back to our view
+};
+let rT = null;
+window.addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (!state.explore) render(); }, 150); });
+
+state.view = fit(BOXES[state.region]);
+load();
+const refreshAll = () => { for (const k in on) if (on[k]) ensure(k); ensure('feeds'); };
+refreshAll();
+setInterval(() => { if (!state.explore && !g0) refreshAll(); }, 5 * 60e3);
+setInterval(() => { if (!state.explore && !g0) render(); }, 60e3);
+</script>
+</body>
+</html>

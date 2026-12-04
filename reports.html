@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anchorage Weather Reports</title>
+<script>if (/[?&]theme=hmi\b/.test(location.search)) document.documentElement.classList.add('hmi'); if (/[?&]embed=1\b/.test(location.search)) document.documentElement.classList.add('emb');</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: briefing board — dense, factual, scannable
+   IDEA: a pilot/forecaster's pre-trip briefing packet, one tab per report
+   PICTURE: the balloon temperature profile, tide curve and Kp bars
+   COLOUR+TYPE: snow ground / ink / winter-sun gold; HMI mode = control-room dark + Roboto Mono
+   LAYOUT: checkbox chips on top, chosen reports stack below */
+:root{color-scheme:light dark;
+  --bg:light-dark(#eef3f6,#0b1622);--card:light-dark(#fff,#12212f);--ink:light-dark(#0c1c2b,#e8eef3);
+  --mute:light-dark(#5a6b7a,#93a4b3);--line:light-dark(#d6e0e7,#22374a);--acc:#e8a317;
+  --hi:light-dark(#b8432a,#ff8a6b);--lo:light-dark(#2563a6,#7fb4ff);--ok:#2e8b4a;--warn:#d99a00;--bad:#c62828;
+  --f:Barlow,system-ui,sans-serif;--fh:"Barlow Condensed",Barlow,sans-serif;--fm:"Roboto Mono",ui-monospace,monospace}
+:root.hmi{color-scheme:dark;--bg:#10151b;--card:#161d25;--ink:#d7e1ea;--mute:#8a99a8;--line:#2a3540;--acc:#4fc3f7;
+  --hi:#ff8a6b;--lo:#7fb4ff;--f:var(--fm);--fh:var(--fm)}
+:root[data-theme=light]:not(.hmi){color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--f);overflow-x:clip}
+.hmi body{font-size:13.5px}
+.wrap{max-width:1180px;margin:0 auto;padding:0 max(3vw,12px)}
+h1,h2{font-family:var(--fh);font-weight:600;line-height:1.1;margin:0}
+.hmi h1,.hmi h2{font-weight:500;letter-spacing:.02em}
+.mute{color:var(--mute)}.sm{font-size:13px}.mono{font-family:var(--fm)}
+a{color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:16px 0 4px}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 16px}
+h1{font-size:clamp(26px,4vw,38px)}
+.hmi h1{font-size:20px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 4px}
+.chips label{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--card);cursor:pointer;user-select:none;font-size:14px;white-space:nowrap}
+.hmi .chips label{border-radius:4px;font-size:12.5px}
+.chips input{width:18px;height:18px;accent-color:var(--acc);margin:0}
+.chips label:has(input:checked){border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.chips input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.emb header .top h1,.emb header .sm{display:none}.emb header{padding-top:8px}
+.btns button{font:inherit;font-size:13px;min-height:34px;padding:4px 12px;border:1px solid var(--line);background:transparent;color:var(--mute);border-radius:8px;cursor:pointer}
+</style>
+<header class="wrap">
+  <div class="top">
+    <h1 id="ttl">Weather reports</h1>
+    <div class="btns"><button id="all" type="button">Show all</button><button id="none" type="button">Clear</button><button id="ref" type="button">Refresh</button></div>
+  </div>
+  <div class="chips" id="chips" role="group" aria-label="Choose reports"></div>
+  <div class="mute sm"><a href="./">← Anchorage forecast &amp; daylight</a></div>
+  <div class="mute sm" id="mode"></div>
+</header>
+
+<style>
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+.hmi .panel{border-radius:6px}
+.panel[hidden]{display:none}
+.ph{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;margin-bottom:10px}
+.ph h2{font-size:22px}.hmi .ph h2{font-size:15px;color:var(--acc)}
+.ph .src{font-size:12.5px;color:var(--mute)}
+.body .msg{color:var(--mute)}
+.body .err{color:var(--bad)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--mute);font-size:12.5px;white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+.tag{display:inline-block;padding:1px 7px;border-radius:5px;font-size:12px;font-weight:600;white-space:nowrap}
+.g{background:#2e8b4a22;color:var(--ok)}.y{background:#d99a0026;color:#b07d00}.o{background:#f7941e2e;color:#c66a00}.r{background:#c6282826;color:var(--bad)}.k{background:#0003;color:var(--ink)}.n0{background:#8882;color:var(--mute)}
+.hmi .y{color:#ffd54f}.hmi .o{color:#ffb74d}
+.stale{opacity:.5}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.kv div{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.kv small{display:block;color:var(--mute);font-size:12.5px}
+.kv b{font:600 22px/1.15 var(--fh);display:block}
+.hmi .kv b{font-size:17px}
+.fig{position:relative;min-height:260px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:12px var(--f);fill:var(--mute)}
+pre.afd{white-space:pre-wrap;font:13px/1.45 var(--fm);margin:6px 0 0;max-width:90ch}
+details.sec{border-top:1px solid var(--line);padding:6px 0}
+details.sec summary{cursor:pointer;font-weight:600;padding:4px 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.cards>div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;border-left-width:6px}
+iframe.cam{width:100%;height:min(75vh,640px);border:0;border-radius:10px;background:var(--line)}
+.raw{font:12.5px/1.4 var(--fm);color:var(--mute)}
+.toggle{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);margin-bottom:8px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:5px 5px}.ph h2{font-size:19px}}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:2px 0 2px 8.5em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:left;width:8em;margin-left:-8.5em;color:var(--mute);font-size:12.5px}.stack td:empty{display:none}}
+</style>
+<main class="wrap" id="panels"></main>
+
+<style>
+footer{padding:6px 0 30px;font-size:12.5px;color:var(--mute)}
+</style>
+<footer class="wrap" id="foot">Data: NOAA/NWS, Aviation Weather Center, USDA NRCS SNOTEL, Chugach & Hatcher Pass avalanche centers, NOAA CO-OPS tides, USGS/AVO, NOAA SWPC, FAA WeatherCams, Iowa Environmental Mesonet (balloon soundings). Times are Alaska time. Pilot reports and ridgetop stations are collected every 15 minutes by a GitHub job. Panels refresh every 15 minutes.</footer>
+
+<script>
+{
+const TZ = 'America/Anchorage', ANC = [61.1743, -149.9963];
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (ms, o = {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) => new Intl.DateTimeFormat('en-US', {timeZone: TZ, ...o}).format(new Date(ms));
+const tm = ms => fmt(ms, {hour:'numeric', minute:'2-digit'});
+const ago = ms => { const m = Math.round((Date.now() - ms) / 60000); return m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+const C2F = c => c * 9 / 5 + 32;
+const m2ft = m => m * 3.28084;
+const compass = d => d == null || d === '' ? '' : ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(+d / 22.5) % 16];
+const nm = (a, b) => { const r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r; const x = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLo / 2) ** 2; return 3440.065 * 2 * Math.asin(Math.sqrt(x)); };
+const akYMD = (ms = Date.now()) => new Intl.DateTimeFormat('en-CA', {timeZone: TZ, year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date(ms));
+async function getJSON(url, opt) { const r = await fetch(url, opt); if (!r.ok) throw new Error(`${r.status} from ${new URL(url).host}`); return r.json(); }
+
+/* Home Assistant (only when this page is shown inside HA) */
+const HA = (() => { try { let w = window; for (let i = 0; i < 4 && w.parent !== w; i++) { w = w.parent; const h = w.document.querySelector('home-assistant'); if (h && h.hass) return h; } } catch (e) {} return null; })();
+const st = id => HA && HA.hass.states[id];
+/* Pilot reports and ridgetop stations: the Home Assistant sensor when shown inside HA, otherwise the JSON files a GitHub Action publishes (refresh.py) */
+const DB = (() => { const o = new URLSearchParams(location.search).get('data'); if (o) return o.replace(/\/?$/, '/');
+  const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+  if (m) { let repo = location.pathname.split('/')[1] || ''; if (!repo || repo.includes('.')) repo = location.hostname; return `https://raw.githubusercontent.com/${m[1]}/${repo}/data/`; }
+  return 'data/'; })();
+async function feedRows(name, sensor) {
+  const s = st(sensor);
+  if (s && s.attributes.rows) return {rows: s.attributes.rows, at: Date.parse(s.last_updated)};
+  const j = await getJSON(`${DB}${name}.json?b=${Math.floor(Date.now() / 3e5)}`);
+  return {rows: j.rows || [], at: (j.updated || 0) * 1000};
+}
+
+/* ---------------- report loaders ---------------- */
+const R = [];
+
+R.push({id:'pireps', title:'Pilot reports (PIREPs)', src:'Aviation Weather Center, last 6 h', async load(el) {
+  const f = await feedRows('pireps', 'sensor.alaska_pireps');
+  const near = el.dataset.near !== '0';
+  let rows = f.rows.map(r => ({t:Date.parse(r[0]), lat:r[1], lon:r[2], alt:r[3], ac:r[4], raw:String(r[5] || '').replace(/^[\s\S]*?(?=\b[A-Z0-9]{3,4} UU?A\b)/, ''), ice:r[6], turb:r[7], urg:r[8]}));
+  rows.forEach(r => r.d = nm(ANC, [r.lat, r.lon]));
+  if (near) rows = rows.filter(r => r.d <= 250);
+  rows.sort((a, b) => b.t - a.t);
+  const sev = v => !v ? '' : /SEV|EXTM/.test(v) ? 'r' : /MOD/.test(v) ? 'o' : /LGT|TRC/.test(v) ? 'y' : /NEG/.test(v) ? 'g' : 'n0';
+  const body = rows.length ? `<div class="scroll"><table class="stack"><thead><tr><th>Time</th><th class="n">From ANC</th><th class="n">Alt (ft)</th><th>Aircraft</th><th>Icing</th><th>Turbulence</th><th>Report</th></tr></thead><tbody>${rows.map(r => `<tr><td class="n">${esc(tm(r.t))}</td><td class="n">${Math.round(r.d)} nm</td><td class="n">${r.alt ? esc(Number(r.alt).toLocaleString()) : '—'}</td><td>${esc(r.ac || '')}</td><td>${r.ice ? `<span class="tag ${sev(r.ice)}">${esc(r.ice)}</span>` : ''}</td><td>${r.turb ? `<span class="tag ${sev(r.turb)}">${esc(r.turb)}</span>` : ''}</td><td class="raw">${r.urg ? '<span class="tag r">URGENT</span> ' : ''}${esc(r.raw)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="msg">No pilot reports in range in the last 6 hours.</p>';
+  return `<label class="toggle"><input type="checkbox" data-near ${near ? 'checked' : ''}> Within 250 nm of Anchorage only</label>${body}<p class="mute sm">Updated ${esc(ago(f.at))}. ${f.rows.length} reports statewide.</p>`;
+}});
+
+R.push({id:'ridge', title:'Ridgetop stations', src:'Chugach & Hatcher Pass avalanche centers', async load() {
+  const rows = (await feedRows('ridge', 'sensor.ridgetop_obs')).rows;
+  const wcls = (w, g) => (g || w || 0) >= 50 ? 'r' : (g || w || 0) >= 30 ? 'o' : (g || w || 0) >= 20 ? 'y' : '';
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Station</th><th class="n">Elev (ft)</th><th class="n">Temp °F</th><th class="n">RH %</th><th class="n">Wind mph</th><th class="n">Gust</th><th>As of</th></tr></thead><tbody>${rows.map(r => {
+    const t = Date.parse(r.utc + 'Z'), old = !t || Date.now() - t > 3 * 3600e3;
+    return `<tr class="${old ? 'stale' : ''}"><td><a href="https://www.cnfaic.org/wx/wx_site.php?site=${encodeURIComponent(r.id)}">${esc(r.name)}</a></td><td class="n">${esc(r.elev ?? '')}</td><td class="n">${r.temp ?? '—'}</td><td class="n">${r.rh ?? '—'}</td><td class="n">${r.wspd == null ? '—' : `<span class="tag ${wcls(r.wspd)}">${compass(r.wdir)} ${r.wspd}</span>`}</td><td class="n">${r.gust == null ? '—' : `<span class="tag ${wcls(0, r.gust)}">${r.gust}</span>`}</td><td>${t ? esc(fmt(t)) : '—'}${old ? ' (stale)' : ''}</td></tr>`;
+  }).join('')}</tbody></table></div><p class="mute sm">Ridgetop data is provisional; remote stations go down. Wind tags: yellow ≥20, orange ≥30, red ≥50 mph.</p>`;
+}});
+
+const SNOTEL = [['1070:AK:SNTL','Anchorage Hillside',1910],['946:AK:SNTL','Indian Pass',2400],['1332:AK:SNTL','Elmendorf Field',170],['954:AK:SNTL','Turnagain Pass',1860],['1328:AK:SNTLT','Tincan',3370],['1103:AK:SNTL','Mt. Alyeska',1500],['1091:AK:SNTL','Independence Mine',3450],['641:AK:SNTL','Frostbite Bottom',2690],['1035:AK:SNTL','Moraine',2010],['956:AK:SNTL','Grandview',1070],['955:AK:SNTL','Summit Creek',1340],['959:AK:SNTL','Cooper Lake',1150],['964:AK:SNTL','Grouse Creek Divide',720],['1092:AK:SNTL','Exit Glacier',360],['1062:AK:SNTL','Anchor River Divide',1650],['1003:AK:SNTL','McNeil Canyon',1350]];
+R.push({id:'snotel', title:'Snow depth (SNOTEL)', src:'USDA NRCS, hourly', async load() {
+  const end = akYMD(Date.now() + 864e5), beg = akYMD(Date.now() - 2 * 864e5);
+  const j = await getJSON(`https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?stationTriplets=${SNOTEL.map(s => s[0]).join(',')}&elements=SNWD,WTEQ,TOBS&duration=HOURLY&beginDate=${beg}&endDate=${end}`);
+  const by = Object.fromEntries(j.map(s => [s.stationTriplet, Object.fromEntries((s.data || []).map(d => [d.stationElement.elementCode, (d.values || []).filter(v => v.value != null)]))]));
+  const ts = v => Date.parse(v.date.replace(' ', 'T') + ':00-09:00');
+  const rows = SNOTEL.map(([id, name, elev]) => {
+    const d = by[id] || {}, sd = d.SNWD || [], we = d.WTEQ || [], tb = d.TOBS || [];
+    const last = sd.at(-1), lt = last ? ts(last) : null;
+    const prev = last ? sd.filter(v => ts(v) <= lt - 23.5 * 3600e3).at(-1) : null;
+    const ch = last && prev ? last.value - prev.value : null;
+    return `<tr class="${!lt || Date.now() - lt > 6 * 3600e3 ? 'stale' : ''}"><td>${esc(name)}</td><td class="n">${elev.toLocaleString()}</td><td class="n"><b>${last ? last.value : '—'}</b></td><td class="n">${ch == null ? '—' : `<span class="${ch > 0 ? 'tag g' : ''}">${ch > 0 ? '+' : ''}${ch}</span>`}</td><td class="n">${we.length ? we.at(-1).value.toFixed(1) : '—'}</td><td class="n">${tb.length ? Math.round(tb.at(-1).value) : '—'}</td><td>${lt ? esc(fmt(lt)) : '—'}</td></tr>`;
+  }).join('');
+  return `<div class="scroll"><table class="stack"><thead><tr><th>Site</th><th class="n">Elev (ft)</th><th class="n">Snow depth (in)</th><th class="n">24 h change</th><th class="n">Snow water (in)</th><th class="n">Temp °F</th><th>As of</th></tr></thead><tbody>${rows}</tbody></table></div><p class="mute sm">Hourly snow depth from automated sensors can jump ±1–2 in from settling and wind; the 24 h change is latest vs. 24 h earlier.</p>`;
+}});
+
+R.push({id:'cams', title:'FAA weather cameras', src:'weathercams.faa.gov, every 10 min', async load() {
+  return `<iframe class="cam" src="https://weathercams.faa.gov/map/-151.6,60.1,-147.6,62.1" title="FAA WeatherCams map" loading="lazy" allow="fullscreen"></iframe><p class="mute sm">Tap a camera to see its views, clear-day comparison and 6-hour loop. The FAA map also shows pilot reports. <a href="https://weathercams.faa.gov/map/-151.6,60.1,-147.6,62.1">Open full screen</a>.</p>`;
+}});
+
+R.push({id:'balloon', title:'Weather balloon (Anchorage sounding)', src:'NWS launch via Iowa Environmental Mesonet', async load(el) {
+  const now = new Date(), c = [];
+  let t = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), now.getUTCHours() >= 12 ? 12 : 0);
+  for (let i = 0; i < 5; i++, t -= 12 * 3600e3) c.push(t);
+  let prof = null, valid = null;
+  for (const t0 of c) {
+    const d = new Date(t0), ts = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')}${String(d.getUTCHours()).padStart(2, '0')}00`;
+    const j = await getJSON(`https://mesonet.agron.iastate.edu/json/raob.py?station=PANC&ts=${ts}`);
+    if (j.profiles && j.profiles.length && j.profiles[0].profile.length > 20) { prof = j.profiles[0].profile; valid = Date.parse(j.profiles[0].valid); break; }
+  }
+  if (!prof) return '<p class="msg">No recent Anchorage sounding is available yet.</p>';
+  const P = prof.filter(p => p.hght != null && p.tmpc != null && p.hght >= 0).sort((a, b) => a.hght - b.hght);
+  const sfc = P[0], top = 3000;
+  // freezing level(s)
+  let frz = [], warm = null;
+  for (let i = 1; i < P.length; i++) {
+    const a = P[i - 1], b = P[i];
+    if ((a.tmpc > 0) !== (b.tmpc > 0)) { const h = a.hght + (0 - a.tmpc) * (b.hght - a.hght) / (b.tmpc - a.tmpc); frz.push({h, up: b.tmpc > 0}); }
+  }
+  const aloftMax = P.filter(p => p.hght - sfc.hght < 4000).reduce((m, p) => p.tmpc > m.tmpc ? p : m, sfc);
+  if (sfc.tmpc <= 0 && aloftMax.tmpc > 0) warm = aloftMax;
+  const lowFrz = frz.filter(f => !f.up && f.h - sfc.hght < 6000).at(-1);
+  const frzTxt = sfc.tmpc <= 0 && !warm ? 'At the surface' : lowFrz ? `${Math.round(m2ft(lowFrz.h) / 100) * 100} ft` : '—';
+  // inversion: warmest point in lowest 3 km vs surface
+  const lowMax = P.filter(p => p.hght - sfc.hght <= top).reduce((m, p) => p.tmpc > m.tmpc ? p : m, sfc);
+  const inv = lowMax.tmpc - sfc.tmpc;
+  const at = pr => { const p = prof.find(x => x.pres === pr && x.tmpc != null); return p; };
+  const p850 = at(850), p500 = at(500);
+  const kv = [
+    ['Freezing level', frzTxt],
+    ['Surface', `${Math.round(C2F(sfc.tmpc))}°F`],
+    ['Inversion', inv >= 1 ? `+${Math.round(inv * 9 / 5)}°F, top ${Math.round(m2ft(lowMax.hght) / 100) * 100} ft` : 'None'],
+    ['850 mb temp', p850 ? `${Math.round(C2F(p850.tmpc))}°F at ${Math.round(m2ft(p850.hght) / 100) * 100} ft` : '—'],
+    ['Warm layer aloft', warm ? `${Math.round(C2F(warm.tmpc))}°F at ${Math.round(m2ft(warm.hght) / 100) * 100} ft` : sfc.tmpc <= 0 ? 'None' : '—'],
+  ];
+  const mand = [['Surface', sfc], ...[925, 850, 700, 500, 300].map(p => [`${p} mb`, at(p)])].filter(x => x[1]);
+  el._prof = {P, sfc};
+  return `<div class="kv">${kv.map(([a, b]) => `<div><small>${a}</small><b>${esc(b)}</b></div>`).join('')}</div>
+  <div class="fig" data-fig="sounding" role="img" aria-label="Temperature and dewpoint profile, surface to 20,000 ft"></div>
+  <div class="scroll"><table><thead><tr><th>Level</th><th class="n">Height (ft)</th><th class="n">Temp</th><th class="n">Dewpoint</th><th class="n">Wind</th></tr></thead><tbody>${mand.map(([n, p]) => `<tr><td>${n}</td><td class="n">${Math.round(m2ft(p.hght)).toLocaleString()}</td><td class="n">${Math.round(C2F(p.tmpc))}°F</td><td class="n">${p.dwpc == null ? '—' : Math.round(C2F(p.dwpc)) + '°F'}</td><td class="n">${p.sknt == null ? '—' : `${String(p.drct).padStart(3, '0')}° ${p.sknt} kt`}</td></tr>`).join('')}</tbody></table></div>
+  <p class="mute sm">Launched ${esc(fmt(valid - 3600e3))} (${esc(new Date(valid).toISOString().slice(11, 13))}Z). Balloons go up twice a day, about 2 AM and 2 PM Alaska time; data posts here a few hours later. A warm layer aloft over sub-freezing surface air is the freezing-rain setup.</p>`;
+}, draw(el) {
+  const f = el.querySelector('[data-fig=sounding]'); if (!f || !el._prof) return;
+  const {P} = el._prof, W = f.clientWidth, H = f.clientHeight, pad = {l: 46, r: 12, t: 10, b: 28}, iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  const maxFt = 20000, D = P.filter(p => m2ft(p.hght) <= maxFt);
+  const temps = D.flatMap(p => [C2F(p.tmpc), p.dwpc == null ? null : C2F(p.dwpc)]).filter(v => v != null);
+  const lo = Math.floor(Math.min(...temps) / 10) * 10, hi = Math.ceil(Math.max(...temps, 35) / 10) * 10;
+  const X = v => pad.l + (v - lo) / (hi - lo) * iw, Y = ft => pad.t + (1 - ft / maxFt) * ih;
+  let g = '';
+  for (let ft = 0; ft <= maxFt; ft += 5000) g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(ft)}" y2="${Y(ft)}" stroke="var(--line)"/><text x="${pad.l - 6}" y="${Y(ft) + 4}" text-anchor="end">${ft ? ft / 1000 + 'k' : 'sfc'}</text>`;
+  for (let v = lo; v <= hi; v += (hi - lo > 80 ? 20 : 10)) g += `<text x="${X(v)}" y="${H - 8}" text-anchor="middle">${v}°</text>`;
+  g += `<line x1="${X(32)}" x2="${X(32)}" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--lo)" stroke-dasharray="4 3"/><text x="${X(32) + 4}" y="${pad.t + 12}" style="fill:var(--lo)">32°F</text>`;
+  const path = k => D.filter(p => p[k] != null).map((p, i) => `${i ? 'L' : 'M'}${X(C2F(p[k])).toFixed(1)},${Y(m2ft(p.hght)).toFixed(1)}`).join('');
+  g += `<path d="${path('dwpc')}" fill="none" stroke="var(--ok)" stroke-width="2"/><path d="${path('tmpc')}" fill="none" stroke="var(--hi)" stroke-width="2.5"/>`;
+  g += `<text x="${pad.l + 8}" y="${pad.t + 14}" style="fill:var(--hi)">Temperature</text><text x="${pad.l + 8}" y="${pad.t + 30}" style="fill:var(--ok)">Dewpoint</text>`;
+  f.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+}});
+
+R.push({id:'afd', title:'Forecast discussion', src:'NWS Anchorage forecasters', async load() {
+  const list = await getJSON('https://api.weather.gov/products/types/AFD/locations/AFC');
+  const p = await getJSON(list['@graph'][0]['@id']);
+  const txt = p.productText.replace(/\r/g, '');
+  const parts = txt.replace(/\n\$\$[\s\S]*$/, '').split(/\n(?=\.[A-Z][^\n]*?\.\.\.)/);
+  const head = parts.shift();
+  return `<p class="mute sm">Issued ${esc(fmt(Date.parse(p.issuanceTime)))} (${esc(ago(Date.parse(p.issuanceTime)))}). Written by the forecaster on shift: what they expect, how confident they are, and why.</p>` +
+    parts.map((s, i) => { const t = (s.match(/^\.(.+?)\.\.\./) || [, 'Section'])[1].trim(); return `<details class="sec" ${i < 2 ? 'open' : ''}><summary>${esc(t.charAt(0) + t.slice(1).toLowerCase())}</summary><pre class="afd">${esc(s.replace(/^\..+?\.\.\.\s*/, '').replace(/\s*&&\s*$/, ''))}</pre></details>`; }).join('') +
+    `<details class="sec"><summary>Header</summary><pre class="afd">${esc(head)}</pre></details>`;
+}});
+
+const DANGER = {'-1':['No rating','n0','#888'], 0:['No rating','n0','#888'], 1:['1 Low','g','#50B848'], 2:['2 Moderate','y','#FFF200'], 3:['3 Considerable','o','#F7941E'], 4:['4 High','r','#ED1C24'], 5:['5 Extreme','k','#231F20']};
+R.push({id:'aval', title:'Avalanche danger', src:'avalanche.org (CNFAIC, HPAC)', async load() {
+  const j = await getJSON('https://api.avalanche.org/v2/public/products/map-layer');
+  const z = j.features.map(f => ({id:f.id, ...f.properties})).filter(p => ['CNFAIC', 'HPAC'].includes(p.center_id)).sort((a, b) => b.danger_level - a.danger_level);
+  if (!z.length) return '<p class="msg">No Southcentral zones returned.</p>';
+  return `<div class="cards">${z.map(p => { const d = DANGER[p.danger_level] || DANGER[-1]; return `<div style="border-left-color:${d[2]}"><b>${esc(p.name)}</b><br><span class="tag ${d[1]}">${d[0]}</span> <span class="mute sm">${p.end_date ? 'until ' + esc(fmt(Date.parse(p.end_date + 'Z'))) : ''}</span><p class="sm" style="margin:6px 0">${esc(p.travel_advice || '')}</p><a class="sm" href="${esc(p.link)}">Full forecast</a></div>`; }).join('')}</div><p class="mute sm">Ratings apply to backcountry terrain, not highways or ski areas.</p>`;
+}});
+
+const TIDES = [['9455920','Anchorage'],['9455500','Homer (Seldovia/Kachemak)'],['9455090','Seward']];
+R.push({id:'tides', title:'Tides', src:'NOAA CO-OPS predictions (MLLW)', async load(el) {
+  const d = new Date(Date.now() - 6 * 3600e3), b = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}${String(d.getUTCDate()).padStart(2, '0')} ${String(d.getUTCHours()).padStart(2, '0')}:00`;
+  const base = `https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=predictions&datum=MLLW&units=english&time_zone=gmt&format=json&application=ha_weather_reports&begin_date=${encodeURIComponent(b)}&range=54`;
+  const [curve, ...hl] = await Promise.all([getJSON(`${base}&station=9455920&interval=h`), ...TIDES.map(t => getJSON(`${base}&station=${t[0]}&interval=hilo`))]);
+  el._tide = curve.predictions.map(p => [Date.parse(p.t.replace(' ', 'T') + ':00Z'), +p.v]);
+  const tbl = TIDES.map((t, i) => { const ev = (hl[i].predictions || []).map(p => ({t: Date.parse(p.t.replace(' ', 'T') + ':00Z'), v: +p.v, h: p.type === 'H'})).filter(e => e.t > Date.now() - 3600e3).slice(0, 6);
+    return `<div><b>${esc(t[1])}</b><table><tbody>${ev.map(e => `<tr><td>${e.h ? '▲ High' : '▼ Low'}</td><td>${esc(fmt(e.t, {weekday:'short', hour:'numeric', minute:'2-digit'}))}</td><td class="n">${e.v.toFixed(1)} ft</td></tr>`).join('')}</tbody></table></div>`; }).join('');
+  return `<div class="fig" data-fig="tide" style="min-height:200px" role="img" aria-label="Anchorage tide height for the next two days"></div><div class="cards" style="margin-top:10px">${tbl}</div><p class="mute sm">Heights in feet above mean lower low water. Anchorage's range is among the largest in the U.S.; the Turnagain Arm bore runs roughly 1–2 h after Anchorage low tide at Bird Point.</p>`;
+}, draw(el) {
+  const f = el.querySelector('[data-fig=tide]'); if (!f || !el._tide) return;
+  const d = el._tide, W = f.clientWidth, H = f.clientHeight, pad = {l: 36, r: 10, t: 10, b: 26}, iw = W - pad.l - pad.r, ih = H - pad.t - pad.b;
+  const t0 = d[0][0], t1 = d.at(-1)[0], vs = d.map(x => x[1]), lo = Math.floor(Math.min(...vs) / 5) * 5, hi = Math.ceil(Math.max(...vs) / 5) * 5;
+  const X = t => pad.l + (t - t0) / (t1 - t0) * iw, Y = v => pad.t + (1 - (v - lo) / (hi - lo)) * ih;
+  let g = '';
+  for (let v = lo; v <= hi; v += 10) g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pad.l - 5}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  for (let t = Math.ceil(t0 / 216e5) * 216e5; t < t1; t += 216e5) g += `<text x="${X(t)}" y="${H - 8}" text-anchor="middle">${esc(fmt(t, {hour:'numeric'}).replace(' ', '').toLowerCase())}</text>`;
+  const line = d.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  g += `<path d="${line}L${X(t1)},${Y(lo)}L${X(t0)},${Y(lo)}Z" fill="var(--lo)" opacity=".18"/><path d="${line}" fill="none" stroke="var(--lo)" stroke-width="2.5"/>`;
+  const n = Date.now(); if (n > t0 && n < t1) g += `<line x1="${X(n)}" x2="${X(n)}" y1="${pad.t}" y2="${pad.t + ih}" stroke="var(--ink)" stroke-dasharray="3 3"/><text x="${X(n) + 4}" y="${pad.t + 12}" style="fill:var(--ink);font-weight:600">Now</text>`;
+  f.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+}});
+
+const VCOL = {GREEN:'g', YELLOW:'y', ORANGE:'o', RED:'r'};
+R.push({id:'volc', title:'Volcanoes', src:'USGS Alaska Volcano Observatory', async load() {
+  const all = (await getJSON('https://volcanoes.usgs.gov/hans-public/api/volcano/getMonitoredVolcanoes')).filter(v => v.obs_abbr === 'avo');
+  const up = all.filter(v => VCOL[v.color_code] && v.color_code !== 'GREEN').sort((a, b) => 'REDORANGEYELLOW'.indexOf(a.color_code) - 'REDORANGEYELLOW'.indexOf(b.color_code));
+  const green = all.filter(v => v.color_code === 'GREEN').length;
+  return (up.length ? `<div class="scroll"><table><thead><tr><th>Volcano</th><th>Aviation color</th><th>Alert level</th><th>Last notice</th></tr></thead><tbody>${up.map(v => `<tr><td><a href="${esc(v.notice_url)}">${esc(v.volcano_name)}</a></td><td><span class="tag ${VCOL[v.color_code]}">${esc(v.color_code)}</span></td><td>${esc(v.alert_level)}</td><td>${esc(fmt(v.sent_unixtime * 1000))}</td></tr>`).join('')}</tbody></table></div>` : '<p>No Alaska volcanoes above normal.</p>') +
+    `<p class="mute sm">${green} other monitored Alaska volcanoes are at normal (green). Orange or red means an ash cloud is possible or happening; check flights.</p>`;
+}});
+
+R.push({id:'aurora', title:'Aurora (Kp index)', src:'NOAA Space Weather Prediction Center', async load(el) {
+  const j = await getJSON('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json');
+  const rows = (Array.isArray(j[0]) ? j.slice(1).map(r => ({time_tag:r[0], kp:+r[1], observed:r[2]})) : j).map(r => ({t: Date.parse(r.time_tag + 'Z'), kp: +r.kp, kind: r.observed}));
+  const nowRow = rows.filter(r => r.t <= Date.now()).at(-1) || rows[0];
+  const next = rows.filter(r => r.t > Date.now() - 3 * 3600e3);
+  const maxNext = next.slice(0, 8).reduce((m, r) => Math.max(m, r.kp), 0);
+  el._kp = rows.filter(r => r.t > Date.now() - 24 * 3600e3);
+  const verdict = k => k >= 5 ? 'Good chance overhead if skies are clear and dark' : k >= 3 ? 'Possible low on the northern horizon' : 'Unlikely';
+  return `<div class="kv"><div><small>Kp now (${esc(nowRow.kind)})</small><b>${nowRow.kp.toFixed(1)}</b></div><div><small>Max next 24 h</small><b>${maxNext.toFixed(1)}</b></div><div><small>Anchorage outlook</small><b style="font-size:17px">${verdict(maxNext)}</b></div></div><div class="fig" data-fig="kp" style="min-height:190px" role="img" aria-label="Kp index by 3-hour period"></div><p class="mute sm">Rough guide for Anchorage: Kp 3–4 can show low in the north from dark spots; Kp 5+ (a G1 storm) can reach overhead. City lights and clouds matter as much as Kp.</p>`;
+}, draw(el) {
+  const f = el.querySelector('[data-fig=kp]'); if (!f || !el._kp) return;
+  const d = el._kp, W = f.clientWidth, H = f.clientHeight, pad = {l: 26, r: 8, t: 8, b: 30}, iw = W - pad.l - pad.r, ih = H - pad.t - pad.b, bw = iw / d.length;
+  const Y = v => pad.t + (1 - v / 9) * ih;
+  let g = '';
+  for (const v of [0, 3, 5, 7, 9]) g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${pad.l - 5}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  d.forEach((r, i) => { const c = r.kp >= 5 ? 'var(--bad)' : r.kp >= 4 ? 'var(--warn)' : r.kp >= 3 ? 'var(--acc)' : 'var(--ok)';
+    g += `<rect x="${pad.l + i * bw + 1}" y="${Y(r.kp)}" width="${Math.max(bw - 2, 1)}" height="${Y(0) - Y(r.kp)}" fill="${c}" opacity="${r.kind === 'predicted' ? .55 : .95}" rx="2"><title>${esc(fmt(r.t))}: Kp ${r.kp} (${esc(r.kind)})</title></rect>`;
+    if (new Date(r.t).getUTCHours() === 9) g += `<text x="${pad.l + i * bw}" y="${H - 10}">${esc(fmt(r.t, {weekday:'short'}))}</text>`; });
+  f.innerHTML = `<svg viewBox="0 0 ${W} ${H}">${g}</svg>`;
+}});
+
+new MutationObserver(() => { for (const c of document.querySelectorAll('.stack td:not([data-l])')) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest('table').rows[0].cells[i]?.textContent || ''; } }).observe(document.body, {childList: true, subtree: true});
+/* ---------------- shell ---------------- */
+const avail = R.filter(r => !r.ha || HA);
+const KEY = 'wxr.sel.v1';
+let sel; try { sel = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+if (!Array.isArray(sel)) sel = ['balloon', 'aval', 'tides', 'aurora', 'ridge'];
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(sel)); } catch (e) {} };
+
+$('mode').textContent = '';
+$('chips').innerHTML = avail.map(r => `<label><input type="checkbox" value="${r.id}" ${sel.includes(r.id) ? 'checked' : ''}>${esc(r.title.replace(/ \(.*\)$/, ''))}</label>`).join('');
+$('panels').innerHTML = avail.map(r => `<section class="panel" id="p-${r.id}" hidden><div class="ph"><h2>${esc(r.title)}</h2><span class="src">${esc(r.src)}</span></div><div class="body"><p class="msg">Loading…</p></div></section>`).join('');
+
+const loaded = {};
+async function load(r, force) {
+  const el = $('p-' + r.id), body = el.querySelector('.body');
+  if (loaded[r.id] && !force && Date.now() - loaded[r.id] < 15 * 60e3) return;
+  try { body.innerHTML = await r.load(el); loaded[r.id] = Date.now(); if (r.draw) r.draw(el); }
+  catch (e) { body.innerHTML = `<p class="err">Couldn't load this report (${esc(e.message || e)}). It will retry on the next refresh.</p>`; loaded[r.id] = 0; }
+}
+function apply() {
+  for (const r of avail) { const on = sel.includes(r.id), el = $('p-' + r.id); el.hidden = !on; if (on) load(r); }
+}
+$('chips').addEventListener('change', e => { const v = e.target.value; sel = e.target.checked ? [...new Set([...sel, v])] : sel.filter(x => x !== v); save(); apply(); });
+$('all').addEventListener('click', () => { sel = avail.map(r => r.id); document.querySelectorAll('#chips input').forEach(i => i.checked = true); save(); apply(); });
+$('none').addEventListener('click', () => { sel = []; document.querySelectorAll('#chips input').forEach(i => i.checked = false); save(); apply(); });
+$('ref').addEventListener('click', () => { for (const r of avail) if (sel.includes(r.id)) load(r, true); });
+$('panels').addEventListener('change', e => { if (e.target.matches('[data-near]')) { const el = $('p-pireps'); el.dataset.near = e.target.checked ? '1' : '0'; load(R[0], true); } });
+const roPanels = new ResizeObserver(() => { for (const r of avail) if (r.draw && sel.includes(r.id)) r.draw($('p-' + r.id)); });
+roPanels.observe($('panels'));
+setInterval(() => { for (const r of avail) if (sel.includes(r.id)) load(r, true); }, 15 * 60e3);
+apply();
+}
+</script>
+</body>
+</html>
