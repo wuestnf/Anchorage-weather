@@ -59,29 +59,89 @@ def pireps():
     return rows
 
 
-# ---------------------------------------------------------------- METARs (Alaska airports, newest report per station)
-def metars():
+# ---------------------------------------------------------------- METARs (every current Alaska report, newest per station)
+def _metar_row(ident, name, lat, lon, t, temp, dewp, wdir, wspd, wgst, vis, ceil, cat, wx, altim, raw):
+    return {"id": ident, "name": name or ident, "lat": lat, "lon": lon, "t": int(t), "temp": temp, "dewp": dewp,
+            "wdir": wdir, "wspd": wspd, "wgst": wgst, "vis": vis, "ceil": ceil, "cat": cat or None,
+            "wx": wx or None, "altim": altim, "raw": raw or ""}
+
+
+def _in_ak(ident, lat, lon):
+    return ident.startswith("P") and lat is not None and lon is not None and lat >= 51 and (lon <= -129 or lon >= 170)
+
+
+def metars_cache():
+    """AWC's cache file holds the latest METAR for every station worldwide (no row limit)."""
+    import csv, gzip, io
+    req = urllib.request.Request("https://aviationweather.gov/data/cache/metars.cache.csv.gz", headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        text = gzip.decompress(r.read()).decode("utf-8", "replace")
+    lines = text.splitlines()
+    start = next(i for i, l in enumerate(lines) if l.startswith("raw_text,"))
+    rd = csv.reader(io.StringIO("\n".join(lines[start:])))
+    head = next(rd)
+    ix = {h: i for i, h in reversed(list(enumerate(head)))}
+    sky = [i for i, h in enumerate(head) if h == "sky_cover"]
     best = {}
-    for m in jget(f"https://aviationweather.gov/api/data/metar?bbox={BBOX}&format=json&hours=3"):
-        ident = str(m.get("icaoId") or "")
-        t = num(m.get("obsTime"))
-        lat, lon = num(m.get("lat")), num(m.get("lon"))
-        if not ident.startswith("P") or t is None or lat is None or lon is None:
+    for row in rd:
+        g = lambda k: row[ix[k]] if k in ix and ix[k] < len(row) else ""
+        ident, lat, lon = g("station_id"), num(g("latitude")), num(g("longitude"))
+        if not _in_ak(ident, lat, lon):
+            continue
+        try:
+            t = datetime.strptime(g("observation_time"), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
             continue
         if ident in best and best[ident]["t"] >= t:
+            continue
+        bases = []
+        for i in sky:
+            if i + 1 < len(row) and row[i] in ("BKN", "OVC", "OVX") and num(row[i + 1]) is not None:
+                bases.append(num(row[i + 1]))
+        vv = num(g("vert_vis_ft"))
+        ceil = min(bases) if bases else vv
+        best[ident] = _metar_row(ident, ident, lat, lon, t, num(g("temp_c")), num(g("dewpoint_c")), num(g("wind_dir_degrees")),
+                                 num(g("wind_speed_kt")), num(g("wind_gust_kt")), num(g("visibility_statute_mi").replace("+", "")),
+                                 ceil, g("flight_category"), g("wx_string"), num(g("altim_in_hg")), g("raw_text"))
+    return best
+
+
+def metars_api():
+    best = {}
+    for m in jget(f"https://aviationweather.gov/api/data/metar?bbox={BBOX}&format=json&hours=1.5"):
+        ident = str(m.get("icaoId") or "")
+        t, lat, lon = num(m.get("obsTime")), num(m.get("lat")), num(m.get("lon"))
+        if not _in_ak(ident, lat, lon) or t is None or (ident in best and best[ident]["t"] >= t):
             continue
         vis = m.get("visib")
         vis = num(str(vis).replace("+", "")) if vis is not None else None
         bases = [num(c.get("base")) for c in (m.get("clouds") or [])
                  if c.get("cover") in ("BKN", "OVC", "OVX") and num(c.get("base")) is not None]
         ceil = min(bases) if bases else (num(m.get("vertVis")) * 100 if num(m.get("vertVis")) is not None else None)
-        best[ident] = {
-            "id": ident, "name": re.sub(r",\s*[A-Z]{2},\s*US$", "", str(m.get("name") or ident)),
-            "lat": lat, "lon": lon, "t": int(t), "temp": num(m.get("temp")), "dewp": num(m.get("dewp")),
-            "wdir": num(m.get("wdir")), "wspd": num(m.get("wspd")), "wgst": num(m.get("wgst")),
-            "vis": vis, "ceil": ceil, "cat": m.get("fltCat") or None, "wx": m.get("wxString") or None,
-            "altim": num(m.get("altim")), "raw": str(m.get("rawOb") or ""),
-        }
+        best[ident] = _metar_row(ident, re.sub(r",\s*[A-Z]{2},\s*US$", "", str(m.get("name") or ident)), lat, lon, t,
+                                 num(m.get("temp")), num(m.get("dewp")), num(m.get("wdir")), num(m.get("wspd")), num(m.get("wgst")),
+                                 vis, ceil, m.get("fltCat"), m.get("wxString"), num(m.get("altim")), str(m.get("rawOb") or ""))
+    return best
+
+
+def metars():
+    best = {}
+    try:
+        best = metars_cache()
+        print(f"  metar cache: {len(best)} stations")
+    except Exception as e:
+        print(f"  metar cache failed: {e}", file=sys.stderr)
+    try:
+        api = metars_api()          # adds station names and anything the cache missed
+        for k, v in api.items():
+            if k not in best or v["t"] > best[k]["t"]:
+                best[k] = v
+            else:
+                best[k]["name"] = v["name"]
+    except Exception as e:
+        print(f"  metar api failed: {e}", file=sys.stderr)
+        if not best:
+            raise
     return sorted(best.values(), key=lambda r: r["id"])
 
 

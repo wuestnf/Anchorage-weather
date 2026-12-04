@@ -11,7 +11,7 @@
     font-family:'Roboto Mono','SF Mono',Consolas,'Liberation Mono',monospace; }
   body { display:flex; flex-direction:column; }
   #bar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:6px 8px; border-bottom:1px solid var(--line); }
-  select, button, #home { font:inherit; font-size:13px; background:var(--btn); color:var(--fg); border:1px solid var(--line);
+  select, button, #home { font:inherit; font-size:16px; background:var(--btn); color:var(--fg); border:1px solid var(--line);
     padding:5px 8px; border-radius:4px; cursor:pointer; text-decoration:none; }
   button.on { border-color:var(--on); color:var(--on); font-weight:700; }
   #wrap { position:relative; flex:1; min-height:0; overflow:hidden; }
@@ -20,15 +20,15 @@
   #overlay.dragging { cursor:grabbing; }
   #overlay.explore { display:none; }
   #layer { position:absolute; inset:0; transform-origin:0 0; }
-  .stn { position:absolute; z-index:2; transform:translate(-50%,-50%); background:#fff; color:#111; border:2px solid #30d158;
+  .stn { position:absolute; z-index:4; transform:translate(-50%,-50%); background:#fff; color:#111; border:2px solid #30d158;
     border-radius:6px; padding:2px 5px; font:700 13px/1.15 'Roboto Mono',Consolas,monospace; white-space:nowrap;
     box-shadow:0 1px 4px rgba(0,0,0,.5); text-align:center; cursor:pointer; }
   .stn small { display:block; font-weight:500; font-size:10px; color:#333; }
   .stn.s1 { border-color:#ffd60a; background:#fff8d6; }
   .stn.s2 { border-color:#ff453a; background:#ffe1df; }
   .stn.s3 { border-color:#8e8e93; color:#777; background:#eee; }
-  .stn.apt { font-size:11px; border-style:dashed; border-radius:10px; z-index:1; opacity:.94; }
-  .pt { position:absolute; z-index:2; transform:translate(-50%,-50%); width:10px; height:10px; border-radius:50%; background:#30d158;
+  .stn.apt { font-size:11px; border-style:dashed; border-radius:10px; z-index:4; opacity:.94; }
+  .pt { position:absolute; z-index:1; transform:translate(-50%,-50%); width:10px; height:10px; border-radius:50%; background:#30d158;
     border:2px solid #fff; box-shadow:0 0 3px rgba(0,0,0,.7); box-sizing:content-box; cursor:pointer; }
   .pt::after { content:''; position:absolute; inset:-9px; }
   .pt.s1 { background:#ffd60a; } .pt.s2 { background:#ff453a; } .pt.s3 { background:#8e8e93; }
@@ -61,7 +61,7 @@
   .xcan, .xsvg { position:absolute; left:0; top:0; pointer-events:none; z-index:0; }
   .xsvg { overflow:visible; }
   .stn.xr { border-style:solid; border-radius:2px; font-size:11px; }
-  .stn.xp { border-radius:12px; font-size:11px; z-index:3; }
+  .stn.xp { border-radius:12px; font-size:11px; z-index:4; }
   .stn.xs { border-color:#64d2ff; background:#e6f7ff; font-size:11px; border-radius:2px; }
   .stn.xv, .stn.xa { font-size:11px; border-radius:2px; }
   .stn.xb { font-size:11px; border-color:#bf5af2; background:#f5e8ff; border-radius:2px; }
@@ -70,7 +70,7 @@
   .stn.v-Y { border-color:#ffd60a; background:#fff8d6; } .stn.v-O { border-color:#ff9f0a; background:#ffe9cc; } .stn.v-R { border-color:#ff453a; background:#ffe1df; }
   .stn.v-G { border-color:#30d158; } .stn.v-K { border-color:#111; background:#ddd; } .stn.v-N { border-color:#8e8e93; color:#555; background:#eee; }
   .pt.xr { border-radius:0; clip-path:polygon(50% 0,100% 100%,0 100%); width:13px; height:12px; border:0; }
-  .pt.xp { border-radius:0; transform:translate(-50%,-50%) rotate(45deg); width:10px; height:10px; z-index:3; }
+  .pt.xp { border-radius:0; transform:translate(-50%,-50%) rotate(45deg); width:10px; height:10px; z-index:1; }
   .pt.xs { border-radius:1px; width:9px; height:9px; background:#64d2ff; }
   .pt.xv { border-radius:0; clip-path:polygon(50% 0,100% 100%,0 100%); width:14px; height:13px; border:0; }
   .pt.xb { background:#bf5af2; width:12px; height:12px; } .pt.xb.s1 { background:#ffd60a; }
@@ -173,8 +173,8 @@ function load() {
 frame.addEventListener('load', () => { busy.style.display = 'none'; });
 
 /* ---------- layers ---------- */
-const LKEY = 'wm.pub.layers.v1';
-const DEF = { marine:true, apt:true, ridge:true, snotel:false, raob:true, pirep:true, volc:false, aval:true, aurora:false, tide:false };
+const LKEY = 'wm.pub.layers.v2';
+const DEF = { marine:true, apt:true, ridge:true, snotel:true, raob:true, pirep:true, volc:false, aval:true, aurora:false, tide:false };
 let on; try { on = Object.assign({}, DEF, JSON.parse(localStorage.getItem(LKEY)) || {}); } catch (e) { on = Object.assign({}, DEF); }
 const saveOn = () => { try { localStorage.setItem(LKEY, JSON.stringify(on)); } catch (e) {} };
 const GROUPS = [
@@ -291,7 +291,7 @@ const LOAD = {
 let C = [];   // marker candidates for this render
 const inView = (x, y, m) => { m = m == null ? 40 : m; return !(x < -m || y < -m || x > wrap.clientWidth + m || y > wrap.clientHeight + m); };
 function add(lat, lon, o) { const [x, y] = toScreen(lat, lon); if (!inView(x, y)) return; o.x = x; o.y = y; o.sev = o.sev || 0;
-  o.score = (o.sev >= 3 ? -100 : o.sev * 100) + (o.w || 0); C.push(o); }
+  o.score = (o.w || 0) * 10 + (o.sev >= 3 ? -5 : o.sev); C.push(o); }
 const DANGER = { 1:['Low','G'], 2:['Moderate','Y'], 3:['Considerable','O'], 4:['High','R'], 5:['Extreme','K'] };
 
 function drawAurora() {
@@ -323,7 +323,7 @@ function drawAval() {
     svg.appendChild(path);
     const cx = sx / n, cy = sy / n; if (!inView(cx, cy)) continue;
     const dl = DANGER[z.p.danger_level], code = dl ? dl[1] : 'N', [lat, lon] = unproject(...(() => { const v = state.view, W2 = wrap.clientWidth, H2 = wrap.clientHeight, [vx, vy] = project(v.lat, v.lon, v.zoom); return [vx + cx - W2 / 2, vy + cy - H2 / 2, v.zoom]; })());
-    add(lat, lon, { w:8, sev:z.p.danger_level >= 4 ? 2 : z.p.danger_level === 3 ? 1 : 0, cls:'xa v-' + code,
+    add(lat, lon, { w:2, sev:z.p.danger_level >= 4 ? 2 : z.p.danger_level === 3 ? 1 : 0, cls:'xa v-' + code,
       label:(dl ? z.p.danger_level + ' ' + dl[0] : 'No rating') + '<small>' + esc(z.p.name) + '</small>',
       pop:'<b>' + esc(z.p.name) + '</b><br>Avalanche danger: ' + (dl ? z.p.danger_level + ' ' + dl[0] : 'no rating') + (z.p.end_date ? '<br>Valid until ' + esc(akt(Date.parse(z.p.end_date + 'Z'))) : '') +
         '<br>' + esc(z.p.travel_advice || '') + '<br><a href="' + esc(z.p.link) + '" target="_blank" rel="noopener">Full forecast (' + esc(z.p.center_id) + ')</a>' });
@@ -340,7 +340,7 @@ function marineRows() {
     const sev = age > STALE_MIN ? 3 : (pk >= KT_GALE || (h || 0) >= FT_R) ? 2 : (pk >= KT_SCA || (h || 0) >= FT_Y) ? 1 : 0;
     const wt = ws != null ? Math.round(ws) + (g != null ? 'g' + Math.round(g) : '') + (wd != null && ws > 0 ? ARROW[Math.round(wd / 45) % 8] : '') : '';
     const vt = h != null ? h.toFixed(1) + "'" + (p != null ? '/' + Math.round(p) + 's' : '') : '';
-    add(r.lat, r.lon, { w:7, sev, cls:'', label:(sev === 3 ? '–' : (wt || vt || (r.atmp != null ? Math.round(r.atmp) + '°' : '–'))) + (sev !== 3 && wt && vt ? '<small>' + vt + '</small>' : ''),
+    add(r.lat, r.lon, { w:8, sev, cls:'', label:(sev === 3 ? '–' : (wt || vt || (r.atmp != null ? Math.round(r.atmp) + '°' : '–'))) + (sev !== 3 && wt && vt ? '<small>' + vt + '</small>' : ''),
       pop:'<b>' + esc(r.name) + '</b> (' + esc(r.id) + ')<br>' + (ws != null ? 'Wind ' + (ws === 0 ? 'calm' : ws.toFixed(1) + ' kn') + (g != null ? ', gust ' + g.toFixed(1) : '') + cmp(wd) + '<br>' : '') +
         (h != null ? 'Seas ' + h.toFixed(1) + ' ft' + (p != null ? ' @ ' + Math.round(p) + ' s' : '') + cmp(r.mwd) + '<br>' : '') +
         (r.atmp != null ? 'Air ' + Math.round(r.atmp) + '°F  ' : '') + (r.wtmp != null ? 'Water ' + Math.round(r.wtmp) + '°F' : '') + ((r.atmp != null || r.wtmp != null) ? '<br>' : '') +
@@ -356,7 +356,7 @@ function airportRows() {
     const wt = ws != null ? Math.round(ws) + (g != null ? 'g' + Math.round(g) : '') + (wd != null && ws > 0 ? ARROW[Math.round(wd / 45) % 8] : '') : '';
     const restr = ((vis != null && vis < 5) || (ceil != null && ceil < 3000)) ? (vis != null && vis < 10 ? vis + 'mi ' : '') + (ceil != null ? Math.round(ceil) + 'ft' : '') : '';
     const inHg = r.altim == null ? null : r.altim > 800 ? r.altim * 0.02953 : r.altim;
-    add(r.lat, r.lon, { w:6, sev, cls:'apt', label:'✈ ' + (sev === 3 ? '–' : (wt || (ws === 0 ? 'calm' : '–'))) + (restr ? '<small>' + restr + '</small>' : ''),
+    add(r.lat, r.lon, { w:9, sev, cls:'apt', label:'✈ ' + (sev === 3 ? '–' : (wt || (ws === 0 ? 'calm' : '–'))) + (restr ? '<small>' + restr + '</small>' : ''),
       pop:'<b>' + esc(r.name) + '</b> (' + esc(r.id) + ')<br>' + (ws != null ? 'Wind ' + (ws === 0 ? 'calm' : ws + ' kn') + (g != null ? ', gust ' + g : '') + (wd != null ? cmp(wd) : '') + '<br>' : '') +
         'Visibility ' + (vis == null ? '—' : vis >= 10 ? '10+ mi' : vis + ' mi') + '<br>Ceiling ' + (ceil == null ? 'none' : Math.round(ceil) + ' ft') + (cat ? ' · ' + esc(cat) : '') + '<br>' +
         (r.wx ? 'Weather ' + esc(r.wx) + '<br>' : '') + (r.temp != null ? 'Air ' + F(r.temp) + '°F' + (r.dewp != null ? ', dew point ' + F(r.dewp) + '°F' : '') + '<br>' : '') +
@@ -374,7 +374,7 @@ function collect() {
     const fl = alt ? (alt >= 18000 ? 'FL' + Math.round(alt / 100) : Math.round(alt / 100) * 100 + "'") : 'SFC';
     const tag = (ice && !/NEG/.test(ice) ? ' IC' : '') + (turb && !/NEG/.test(turb) ? ' TB' : '');
     const txt = String(raw || '').replace(/^[\s\S]*?(?=\b[A-Z0-9]{3,4} UU?A\b)/, '');
-    add(lat, lon, { w:9, sev, cls:'xp', label:'PIREP ' + fl + tag, pop:'<b>' + (urg ? 'URGENT ' : '') + 'Pilot report</b><br>' + esc(akt(Date.parse(t))) + ' (' + ago(Date.parse(t)) + ')<br>' + (ac ? 'Aircraft ' + esc(ac) + '<br>' : '') +
+    add(lat, lon, { w:urg ? 9 : 1, sev, cls:'xp', label:'PIREP ' + fl + tag, pop:'<b>' + (urg ? 'URGENT ' : '') + 'Pilot report</b><br>' + esc(akt(Date.parse(t))) + ' (' + ago(Date.parse(t)) + ')<br>' + (ac ? 'Aircraft ' + esc(ac) + '<br>' : '') +
       'Altitude ' + (alt ? alt.toLocaleString() + ' ft' : 'surface/unknown') + '<br>' + (ice ? 'Icing ' + esc(ice) + '<br>' : '') + (turb ? 'Turbulence ' + esc(turb) + '<br>' : '') + '<small class="raw">' + esc(txt) + '</small>' });
   }
   const rf = FEED.ridge;
@@ -389,7 +389,7 @@ function collect() {
         (r.temp != null ? 'Temp ' + r.temp + '°F' + (r.rh != null ? ', RH ' + r.rh + '%' : '') + '<br>' : '') + 'Reported ' + (t ? ago(t) : 'no data') + '<br><small>Avalanche-center ridgetop station; map position approximate</small>' });
   }
   if (on.snotel && cache.snotel) for (const r of cache.snotel.rows) {
-    add(r.lat, r.lon, { w:3, sev:!r.t || Date.now() - r.t > 6 * 3600e3 ? 3 : 0, cls:'xs', label:(r.sd == null ? '–' : r.sd + '"') + (r.ch ? '<small>' + (r.ch > 0 ? '+' : '') + r.ch + '" 24h</small>' : ''),
+    add(r.lat, r.lon, { w:6, sev:!r.t || Date.now() - r.t > 6 * 3600e3 ? 3 : 0, cls:'xs', label:(r.sd == null ? '–' : r.sd + '"') + (r.ch ? '<small>' + (r.ch > 0 ? '+' : '') + r.ch + '" 24h</small>' : ''),
       pop:'<b>' + esc(r.name) + '</b> SNOTEL · ' + r.elev + ' ft<br>Snow depth ' + (r.sd == null ? '—' : r.sd + ' in') + (r.ch != null ? ' (' + (r.ch > 0 ? '+' : '') + r.ch + ' in / 24 h)' : '') + '<br>Snow water ' + (r.swe == null ? '—' : r.swe.toFixed(1) + ' in') + '<br>Reported ' + (r.t ? ago(r.t) : 'no data') });
   }
   if (on.raob && cache.raob) for (const b of cache.raob.rows) {
@@ -414,7 +414,7 @@ function render() {
   drawAurora(); drawAval(); collect();
   C.sort((a, b) => b.score - a.score);
   const boxes = [], hit = (b) => boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
-  const labels = state.view.zoom >= 6; let shown = 0;
+  const labels = state.view.zoom >= 5; let shown = 0;
   for (const c of C) {
     let el, box;
     if (labels && c.label != null) {
@@ -423,8 +423,8 @@ function render() {
       if (!hit(box)) { el = document.createElement('div'); el.className = 'stn ' + c.cls + ' s' + c.sev; el.innerHTML = c.label; }
     }
     if (!el) {
-      box = [c.x - 8, c.y - 8, c.x + 8, c.y + 8];
-      if (hit(box)) continue;
+      box = [c.x - 6, c.y - 6, c.x + 6, c.y + 6];
+      if (c.cls === 'xp' && hit(box)) continue;      // only crowded pilot reports are dropped; every station stays
       el = document.createElement('div'); el.className = 'pt ' + c.cls + ' s' + c.sev;
     }
     boxes.push(box);
