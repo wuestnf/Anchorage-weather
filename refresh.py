@@ -108,7 +108,7 @@ def metars_cache():
 
 def metars_api():
     best = {}
-    for m in jget(f"https://aviationweather.gov/api/data/metar?bbox={BBOX}&format=json&hours=1.5"):
+    for m in jget(f"https://aviationweather.gov/api/data/metar?bbox={BBOX}&format=json&hours=2"):
         ident = str(m.get("icaoId") or "")
         t, lat, lon = num(m.get("obsTime")), num(m.get("lat")), num(m.get("lon"))
         if not _in_ak(ident, lat, lon) or t is None or (ident in best and best[ident]["t"] >= t):
