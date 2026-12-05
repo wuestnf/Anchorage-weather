@@ -131,7 +131,7 @@ let state = { overlay: qs.get('layer') || 'wind', region, explore:false, view:nu
 function dataBase() {
   const o = qs.get('data'); if (o) return o.replace(/\/?$/, '/');
   const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
-  if (m) { let repo = location.pathname.split('/')[1] || ''; if (!repo || repo.includes('.')) repo = location.hostname; return 'https://raw.githubusercontent.com/' + m[1] + '/' + repo + '/data/'; }
+  if (m) { let repo = location.pathname.split('/')[1] || ''; if (!repo || repo.includes('.')) repo = location.hostname; return 'https://raw.githubusercontent.com/' + m[1] + '/' + repo + '/refs/heads/data/'; }
   return 'data/';
 }
 const DB = dataBase();
